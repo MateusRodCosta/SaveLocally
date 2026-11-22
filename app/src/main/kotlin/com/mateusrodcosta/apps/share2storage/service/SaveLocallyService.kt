@@ -187,6 +187,9 @@ class SaveLocallyService: Service(), KoinComponent {
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start foreground service", e)
+            activeJobsCount.decrementAndGet()
+            stopSelf(startId)
+            return START_NOT_STICKY
         }
 
         if (activeJobs > 1) {
