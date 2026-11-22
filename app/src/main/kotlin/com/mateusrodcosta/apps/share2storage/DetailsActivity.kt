@@ -156,6 +156,12 @@ class DetailsActivity : ComponentActivity() {
 
     private fun saveMultipleFiles(locationUriString: String, uriDataList: List<UriData>) {
         lifecycleScope.launch(Dispatchers.IO) {
+            val sourceUris = ArrayList<String>()
+            val targetUris = ArrayList<String>()
+            val fileNames = ArrayList<String>()
+            val fileSizes = ArrayList<Long>()
+            val mimeTypes = ArrayList<String>()
+
             uriDataList.forEach { data ->
                 val sourceUri = data.uri.toUri()
                 val targetUriString = viewModel.createTargetUri(
@@ -164,12 +170,20 @@ class DetailsActivity : ComponentActivity() {
                     mimeType = data.mimeType
                 ).getOrNull() ?: return@forEach
 
-                startSaveService(SaveLocallyService.ACTION_SAVE_FILE) {
-                    putExtra(SaveLocallyService.EXTRA_SOURCE_URI, sourceUri.toString())
-                    putExtra(SaveLocallyService.EXTRA_TARGET_URI, targetUriString)
-                    putExtra(SaveLocallyService.EXTRA_FILE_NAME, data.displayName)
-                    putExtra(SaveLocallyService.EXTRA_FILE_SIZE, data.size)
-                    putExtra(SaveLocallyService.EXTRA_MIME_TYPE, data.mimeType)
+                sourceUris.add(sourceUri.toString())
+                targetUris.add(targetUriString)
+                fileNames.add(data.displayName)
+                fileSizes.add(data.size)
+                mimeTypes.add(data.mimeType)
+            }
+
+            if (sourceUris.isNotEmpty()) {
+                startSaveService(SaveLocallyService.ACTION_SAVE_MULTIPLE_FILES) {
+                    putStringArrayListExtra(SaveLocallyService.EXTRA_SOURCE_URIS, sourceUris)
+                    putStringArrayListExtra(SaveLocallyService.EXTRA_TARGET_URIS, targetUris)
+                    putStringArrayListExtra(SaveLocallyService.EXTRA_FILE_NAMES, fileNames)
+                    putExtra(SaveLocallyService.EXTRA_FILE_SIZES, fileSizes.toLongArray())
+                    putStringArrayListExtra(SaveLocallyService.EXTRA_MIME_TYPES, mimeTypes)
                 }
             }
             withContext(Dispatchers.Main) { finish() }

@@ -67,6 +67,7 @@ class SaveLocallyService: Service(), KoinComponent {
 
         const val ACTION_SAVE_TEXT = "ACTION_SAVE_TEXT"
         const val ACTION_SAVE_FILE = "ACTION_SAVE_FILE"
+        const val ACTION_SAVE_MULTIPLE_FILES = "ACTION_SAVE_MULTIPLE_FILES"
         const val ACTION_SAVE_ZIPPED_FILES = "ACTION_SAVE_ZIPPED_FILES"
         const val ACTION_CANCEL_SAVE = "ACTION_CANCEL_SAVE"
 
@@ -74,11 +75,14 @@ class SaveLocallyService: Service(), KoinComponent {
         const val EXTRA_SOURCE_URI = "sourceUri"
         const val EXTRA_SOURCE_URIS = "sourceUris"
         const val EXTRA_TARGET_URI = "targetUri"
+        const val EXTRA_TARGET_URIS = "targetUris"
 
         const val EXTRA_FILE_NAME = "fileName"
         const val EXTRA_FILE_NAMES = "fileNames"
         const val EXTRA_FILE_SIZE = "fileSize"
+        const val EXTRA_FILE_SIZES = "fileSizes"
         const val EXTRA_MIME_TYPE = "mimeType"
+        const val EXTRA_MIME_TYPES = "mimeTypes"
         const val EXTRA_NOTIFICATION_ID = "notificationId"
     }
 
@@ -147,7 +151,7 @@ class SaveLocallyService: Service(), KoinComponent {
             if (activeJobsCount.get() <= 0) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 notificationManager?.cancel(PRIMARY_FOREGROUND_ID)
-                stopSelf()
+                stopSelf(startId)
             }
             return START_NOT_STICKY
         }
@@ -187,7 +191,7 @@ class SaveLocallyService: Service(), KoinComponent {
 
         val job = serviceScope.launch {
             try {
-                if (setOf(ACTION_SAVE_FILE, ACTION_SAVE_TEXT, ACTION_SAVE_ZIPPED_FILES).contains(intent?.action)) {
+                if (setOf(ACTION_SAVE_FILE, ACTION_SAVE_TEXT, ACTION_SAVE_ZIPPED_FILES, ACTION_SAVE_MULTIPLE_FILES).contains(intent?.action)) {
                     withContext(Dispatchers.Main) {
                         Toast.makeText(applicationContext, RResources.string.saving_file, Toast.LENGTH_SHORT).show()
                     }
@@ -254,6 +258,92 @@ class SaveLocallyService: Service(), KoinComponent {
                             }
                         } else {
                             Result.failure(IllegalArgumentException("Missing required EXTRA_SOURCE_URI, EXTRA_TARGET_URI, EXTRA_FILE_NAME, or EXTRA_FILE_SIZE"))
+                        }
+                    }
+                    ACTION_SAVE_MULTIPLE_FILES -> {
+                        val sourceUris = intent.getStringArrayListExtra(EXTRA_SOURCE_URIS)
+                        val targetUris = intent.getStringArrayListExtra(EXTRA_TARGET_URIS)
+                        val fileNames = intent.getStringArrayListExtra(EXTRA_FILE_NAMES)
+                        val fileSizes = intent.getLongArrayExtra(EXTRA_FILE_SIZES)
+
+                        Log.d(TAG, "Executing ACTION_SAVE_MULTIPLE_FILES: count=${sourceUris?.size}")
+
+                        if (!sourceUris.isNullOrEmpty() &&
+                            !targetUris.isNullOrEmpty() &&
+                            !fileNames.isNullOrEmpty() &&
+                            fileSizes != null &&
+                            sourceUris.size == targetUris.size &&
+                            sourceUris.size == fileNames.size
+                        ) {
+                            var overallSuccess = true
+                            var firstError: Throwable? = null
+                            val totalFiles = sourceUris.size
+
+                            for (i in sourceUris.indices) {
+                                val sourceUri = sourceUris[i]
+                                val targetUri = targetUris[i]
+                                val fileName = fileNames[i]
+                                val fileSize = fileSizes.getOrNull(i) ?: -1L
+
+                                var lastUpdateMs = 0L
+                                val updateIntervalMs = 250L
+
+                                val saveRes = saveFileUseCase.saveFile(sourceUri, targetUri, totalBytes = fileSize) { bytesCopied, totalBytes ->
+                                    val now = System.currentTimeMillis()
+                                    if (now - lastUpdateMs >= updateIntervalMs || bytesCopied == totalBytes) {
+                                        lastUpdateMs = now
+
+                                        val copiedStr = Formatter.formatShortFileSize(
+                                            this@SaveLocallyService,
+                                            bytesCopied
+                                        )
+                                        val totalStr = Formatter.formatShortFileSize(
+                                            this@SaveLocallyService,
+                                            totalBytes
+                                        )
+
+                                        val percent = if (totalBytes > 0L) ((bytesCopied * 100) / totalBytes).toInt() else 100
+
+                                        val progressText = if (totalFiles > 1) {
+                                            "(${i + 1}/$totalFiles) $copiedStr / $totalStr"
+                                        } else {
+                                            "$copiedStr / $totalStr"
+                                        }
+
+                                        val updatedNotification =
+                                            NotificationCompat.Builder(this@SaveLocallyService, PROGRESS_CHANNEL_ID)
+                                                .setContentTitle(fileName)
+                                                .setContentText(progressText)
+                                                .setSmallIcon(R.drawable.ic_notification)
+                                                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                                                .setProgress(100, percent, false)
+                                                .addAction(
+                                                    R.drawable.ic_notification,
+                                                    getString(RResources.string.cancel_button),
+                                                    cancelPendingIntent
+                                                )
+                                                .setOngoing(true)
+                                                .build()
+
+                                        notificationManager?.notify(notificationId, updatedNotification)
+                                    }
+                                }
+
+                                if (saveRes.isFailure) {
+                                    overallSuccess = false
+                                    if (firstError == null) {
+                                        firstError = saveRes.exceptionOrNull()
+                                    }
+                                }
+                            }
+
+                            if (overallSuccess) {
+                                Result.success(Unit)
+                            } else {
+                                Result.failure(firstError ?: Exception("Save files failed"))
+                            }
+                        } else {
+                            Result.failure(IllegalArgumentException("Missing required params for multiple file saving"))
                         }
                     }
                     ACTION_SAVE_ZIPPED_FILES -> {
@@ -352,6 +442,7 @@ class SaveLocallyService: Service(), KoinComponent {
                         .setAutoCancel(true)
 
                     val targetUriString = intent?.getStringExtra(EXTRA_TARGET_URI)
+                        ?: intent?.getStringArrayListExtra(EXTRA_TARGET_URIS)?.firstOrNull()
                     if (saveResult.isSuccess && targetUriString != null) {
                         val targetUri = targetUriString.toUri()
                         val openFolderIntent = buildOpenFolderIntent(targetUri)
@@ -382,7 +473,7 @@ class SaveLocallyService: Service(), KoinComponent {
                 if (remainingJobs <= 0) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     notificationManager?.cancel(PRIMARY_FOREGROUND_ID)
-                    stopSelf()
+                    stopSelf(startId)
                 }
             }
         }
