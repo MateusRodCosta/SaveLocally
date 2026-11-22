@@ -23,6 +23,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -66,7 +67,23 @@ class DetailsActivity : ComponentActivity() {
             this.action = action
             setup()
         }
-        ContextCompat.startForegroundService(this, intent)
+        try {
+            ContextCompat.startForegroundService(this, intent)
+        } catch (e: SecurityException) {
+            Log.e("DetailsActivity", "Failed to start foreground service", e)
+            try {
+                startService(intent)
+            } catch (e2: Exception) {
+                Log.e("DetailsActivity", "Failed to start service fallback", e2)
+            }
+        } catch (e: IllegalStateException) {
+            Log.e("DetailsActivity", "Failed to start foreground service", e)
+            try {
+                startService(intent)
+            } catch (e2: Exception) {
+                Log.e("DetailsActivity", "Failed to start service fallback", e2)
+            }
+        }
     }
 
     private val createFileLauncher: ActivityResultLauncher<CreateDocumentWithInitialUri.Input> =
