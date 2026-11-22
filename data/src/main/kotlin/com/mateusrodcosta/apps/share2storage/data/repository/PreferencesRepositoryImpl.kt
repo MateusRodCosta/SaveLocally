@@ -127,7 +127,8 @@ class PreferencesRepositoryImpl(private val context: Context) : PreferencesRepos
                 saveLocationUri?.let { newUri ->
                     if (newUri.scheme == ContentResolver.SCHEME_CONTENT) {
                         runCatching {
-                            contentResolver.takePersistableUriPermission(newUri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                            contentResolver.takePersistableUriPermission(newUri, flags)
                         }
                     }
                 }
