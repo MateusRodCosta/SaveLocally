@@ -18,7 +18,6 @@
 package com.mateusrodcosta.apps.share2storage.service
 
 import android.app.DownloadManager
-import android.app.ForegroundServiceStartNotAllowedException
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -179,13 +178,9 @@ class SaveLocallyService: Service(), KoinComponent {
             )
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start foreground service", e)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e is ForegroundServiceStartNotAllowedException) {
-                notificationManager?.notify(notificationId, progressNotification)
-            } else {
-                activeJobsCount.decrementAndGet()
-                stopSelf(startId)
-                return START_NOT_STICKY
-            }
+            activeJobsCount.decrementAndGet()
+            stopSelf(startId)
+            return START_NOT_STICKY
         }
 
         if (intent?.action == ACTION_CANCEL_SAVE) {

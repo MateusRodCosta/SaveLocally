@@ -102,14 +102,16 @@ class DetailsActivity : ComponentActivity() {
                                 mimeType = sourceUri?.let { contentResolver.getType(it) } ?: "*/*"
                             )
 
-                        startSaveService(SaveLocallyService.ACTION_SAVE_FILE) {
-                            putExtra(SaveLocallyService.EXTRA_SOURCE_URI, sourceUri.toString())
-                            putExtra(SaveLocallyService.EXTRA_TARGET_URI, targetUri.toString())
-                            putExtra(SaveLocallyService.EXTRA_FILE_NAME, data.displayName)
-                            putExtra(SaveLocallyService.EXTRA_FILE_SIZE, data.size)
-                            putExtra(SaveLocallyService.EXTRA_MIME_TYPE, data.mimeType)
+                        withContext(Dispatchers.Main) {
+                            startSaveService(SaveLocallyService.ACTION_SAVE_FILE) {
+                                putExtra(SaveLocallyService.EXTRA_SOURCE_URI, sourceUri.toString())
+                                putExtra(SaveLocallyService.EXTRA_TARGET_URI, targetUri.toString())
+                                putExtra(SaveLocallyService.EXTRA_FILE_NAME, data.displayName)
+                                putExtra(SaveLocallyService.EXTRA_FILE_SIZE, data.size)
+                                putExtra(SaveLocallyService.EXTRA_MIME_TYPE, data.mimeType)
+                            }
+                            finish()
                         }
-                        withContext(Dispatchers.Main) { finish() }
                     }
                 }
             } ?: run {
@@ -189,15 +191,19 @@ class DetailsActivity : ComponentActivity() {
             }
 
             if (sourceUris.isNotEmpty()) {
-                startSaveService(SaveLocallyService.ACTION_SAVE_MULTIPLE_FILES) {
-                    putStringArrayListExtra(SaveLocallyService.EXTRA_SOURCE_URIS, sourceUris)
-                    putStringArrayListExtra(SaveLocallyService.EXTRA_TARGET_URIS, targetUris)
-                    putStringArrayListExtra(SaveLocallyService.EXTRA_FILE_NAMES, fileNames)
-                    putExtra(SaveLocallyService.EXTRA_FILE_SIZES, fileSizes.toLongArray())
-                    putStringArrayListExtra(SaveLocallyService.EXTRA_MIME_TYPES, mimeTypes)
+                withContext(Dispatchers.Main) {
+                    startSaveService(SaveLocallyService.ACTION_SAVE_MULTIPLE_FILES) {
+                        putStringArrayListExtra(SaveLocallyService.EXTRA_SOURCE_URIS, sourceUris)
+                        putStringArrayListExtra(SaveLocallyService.EXTRA_TARGET_URIS, targetUris)
+                        putStringArrayListExtra(SaveLocallyService.EXTRA_FILE_NAMES, fileNames)
+                        putExtra(SaveLocallyService.EXTRA_FILE_SIZES, fileSizes.toLongArray())
+                        putStringArrayListExtra(SaveLocallyService.EXTRA_MIME_TYPES, mimeTypes)
+                    }
+                    finish()
                 }
+            } else {
+                withContext(Dispatchers.Main) { finish() }
             }
-            withContext(Dispatchers.Main) { finish() }
         }
     }
 
@@ -207,13 +213,15 @@ class DetailsActivity : ComponentActivity() {
             val fileNames = uriDataList.map { it.displayName }
             val defaultZipName = getString(RResources.string.save_as_zip_default_filename) + ".zip"
 
-            startSaveService(SaveLocallyService.ACTION_SAVE_ZIPPED_FILES) {
-                putStringArrayListExtra(SaveLocallyService.EXTRA_SOURCE_URIS, ArrayList(sourceUris))
-                putStringArrayListExtra(SaveLocallyService.EXTRA_FILE_NAMES, ArrayList(fileNames))
-                putExtra(SaveLocallyService.EXTRA_TARGET_URI, targetZipUri.toString())
-                putExtra(SaveLocallyService.EXTRA_FILE_NAME, defaultZipName)
+            withContext(Dispatchers.Main) {
+                startSaveService(SaveLocallyService.ACTION_SAVE_ZIPPED_FILES) {
+                    putStringArrayListExtra(SaveLocallyService.EXTRA_SOURCE_URIS, ArrayList(sourceUris))
+                    putStringArrayListExtra(SaveLocallyService.EXTRA_FILE_NAMES, ArrayList(fileNames))
+                    putExtra(SaveLocallyService.EXTRA_TARGET_URI, targetZipUri.toString())
+                    putExtra(SaveLocallyService.EXTRA_FILE_NAME, defaultZipName)
+                }
+                finish()
             }
-            withContext(Dispatchers.Main) { finish() }
         }
     }
 
@@ -311,14 +319,16 @@ class DetailsActivity : ComponentActivity() {
                                 ).getOrNull()
 
                                 if (targetUriString != null) {
-                                    startSaveService(SaveLocallyService.ACTION_SAVE_FILE) {
-                                        putExtra(SaveLocallyService.EXTRA_SOURCE_URI, sourceFileUri.toString())
-                                        putExtra(SaveLocallyService.EXTRA_TARGET_URI, targetUriString)
-                                        putExtra(SaveLocallyService.EXTRA_FILE_NAME, data.displayName)
-                                        putExtra(SaveLocallyService.EXTRA_FILE_SIZE, data.size)
-                                        putExtra(SaveLocallyService.EXTRA_MIME_TYPE, data.mimeType)
+                                    withContext(Dispatchers.Main) {
+                                        startSaveService(SaveLocallyService.ACTION_SAVE_FILE) {
+                                            putExtra(SaveLocallyService.EXTRA_SOURCE_URI, sourceFileUri.toString())
+                                            putExtra(SaveLocallyService.EXTRA_TARGET_URI, targetUriString)
+                                            putExtra(SaveLocallyService.EXTRA_FILE_NAME, data.displayName)
+                                            putExtra(SaveLocallyService.EXTRA_FILE_SIZE, data.size)
+                                            putExtra(SaveLocallyService.EXTRA_MIME_TYPE, data.mimeType)
+                                        }
+                                        finish()
                                     }
-                                    withContext(Dispatchers.Main) { finish() }
                                 } else {
                                     withContext(Dispatchers.Main) {
                                         if (viewModel.skipFileDetails.value == true) finish()
