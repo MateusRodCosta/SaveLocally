@@ -82,39 +82,44 @@ class DetailsActivity : ComponentActivity() {
 
     private val createFileLauncher: ActivityResultLauncher<CreateDocumentWithInitialUri.Input> =
         registerForActivityResult(CreateDocumentWithInitialUri()) { uri ->
-            uri?.let { targetUri ->
-                if (sharedContent != null) {
-                    startSaveService(SaveLocallyService.ACTION_SAVE_TEXT) {
-                        putExtra(SaveLocallyService.EXTRA_TEXT, sharedContent.toString())
-                        putExtra(SaveLocallyService.EXTRA_TARGET_URI, targetUri.toString())
-                    }
-                    finish()
-                } else {
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        val sourceUri = sourceFileUri
-                        val data = viewModel.uriData.value
-                            ?: viewModel.uriDataList.value?.firstOrNull()
-                            ?: sourceUri?.let { viewModel.getMetadata(it.toString()) }
-                            ?: UriData(
-                                uri = sourceUri?.toString() ?: "",
-                                displayName = sourceUri?.lastPathSegment ?: "file",
-                                size = 0L,
-                                mimeType = sourceUri?.let { contentResolver.getType(it) } ?: "*/*"
-                            )
+            try {
+                uri?.let { targetUri ->
+                    if (sharedContent != null) {
+                        startSaveService(SaveLocallyService.ACTION_SAVE_TEXT) {
+                            putExtra(SaveLocallyService.EXTRA_TEXT, sharedContent.toString())
+                            putExtra(SaveLocallyService.EXTRA_TARGET_URI, targetUri.toString())
+                        }
+                        finish()
+                    } else {
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            val sourceUri = sourceFileUri
+                            val data = viewModel.uriData.value
+                                ?: viewModel.uriDataList.value?.firstOrNull()
+                                ?: sourceUri?.let { viewModel.getMetadata(it.toString()) }
+                                ?: UriData(
+                                    uri = sourceUri?.toString() ?: "",
+                                    displayName = sourceUri?.lastPathSegment ?: "file",
+                                    size = 0L,
+                                    mimeType = sourceUri?.let { u -> runCatching { contentResolver.getType(u) }.getOrNull() } ?: "*/*"
+                                )
 
-                        withContext(Dispatchers.Main) {
-                            startSaveService(SaveLocallyService.ACTION_SAVE_FILE) {
-                                putExtra(SaveLocallyService.EXTRA_SOURCE_URI, sourceUri.toString())
-                                putExtra(SaveLocallyService.EXTRA_TARGET_URI, targetUri.toString())
-                                putExtra(SaveLocallyService.EXTRA_FILE_NAME, data.displayName)
-                                putExtra(SaveLocallyService.EXTRA_FILE_SIZE, data.size)
-                                putExtra(SaveLocallyService.EXTRA_MIME_TYPE, data.mimeType)
+                            withContext(Dispatchers.Main) {
+                                startSaveService(SaveLocallyService.ACTION_SAVE_FILE) {
+                                    putExtra(SaveLocallyService.EXTRA_SOURCE_URI, sourceUri.toString())
+                                    putExtra(SaveLocallyService.EXTRA_TARGET_URI, targetUri.toString())
+                                    putExtra(SaveLocallyService.EXTRA_FILE_NAME, data.displayName)
+                                    putExtra(SaveLocallyService.EXTRA_FILE_SIZE, data.size)
+                                    putExtra(SaveLocallyService.EXTRA_MIME_TYPE, data.mimeType)
+                                }
+                                finish()
                             }
-                            finish()
                         }
                     }
+                } ?: run {
+                    if (viewModel.skipFileDetails.value == true) finish()
                 }
-            } ?: run {
+            } catch (e: Exception) {
+                Log.e("DetailsActivity", "Error handling createFileLauncher result", e)
                 if (viewModel.skipFileDetails.value == true) finish()
             }
         }
@@ -123,46 +128,56 @@ class DetailsActivity : ComponentActivity() {
 
     private val createZipFileLauncher: ActivityResultLauncher<CreateDocumentWithInitialUri.Input> =
         registerForActivityResult(CreateDocumentWithInitialUri()) { zipUri ->
-            zipUri?.let { targetZipUri ->
-                val uriDataList = pendingSelectedUriDataList ?: viewModel.uriDataList.value
-                if (!uriDataList.isNullOrEmpty()) {
-                    saveZippedFiles(targetZipUri, uriDataList)
-                } else {
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        val resolvedList = sourceFileUriList?.let { viewModel.getMetadataList(it.map { uri -> uri.toString() }) }
-                        if (!resolvedList.isNullOrEmpty()) {
-                            withContext(Dispatchers.Main) { saveZippedFiles(targetZipUri, resolvedList) }
-                        } else {
-                            withContext(Dispatchers.Main) {
-                                if (viewModel.skipFileDetails.value == true) finish()
+            try {
+                zipUri?.let { targetZipUri ->
+                    val uriDataList = pendingSelectedUriDataList ?: viewModel.uriDataList.value
+                    if (!uriDataList.isNullOrEmpty()) {
+                        saveZippedFiles(targetZipUri, uriDataList)
+                    } else {
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            val resolvedList = sourceFileUriList?.let { viewModel.getMetadataList(it.map { uri -> uri.toString() }) }
+                            if (!resolvedList.isNullOrEmpty()) {
+                                withContext(Dispatchers.Main) { saveZippedFiles(targetZipUri, resolvedList) }
+                            } else {
+                                withContext(Dispatchers.Main) {
+                                    if (viewModel.skipFileDetails.value == true) finish()
+                                }
                             }
                         }
                     }
+                } ?: run {
+                    if (viewModel.skipFileDetails.value == true) finish()
                 }
-            } ?: run {
+            } catch (e: Exception) {
+                Log.e("DetailsActivity", "Error handling createZipFileLauncher result", e)
                 if (viewModel.skipFileDetails.value == true) finish()
             }
         }
 
     private val openFolderLauncher: ActivityResultLauncher<Uri?> =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
-            treeUri?.let { folderUri ->
-                val uriDataList = pendingSelectedUriDataList ?: viewModel.uriDataList.value
-                if (!uriDataList.isNullOrEmpty()) {
-                    saveMultipleFiles(folderUri.toString(), uriDataList)
-                } else {
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        val resolvedList = sourceFileUriList?.let { viewModel.getMetadataList(it.map { uri -> uri.toString() }) }
-                        if (!resolvedList.isNullOrEmpty()) {
-                            withContext(Dispatchers.Main) { saveMultipleFiles(folderUri.toString(), resolvedList) }
-                        } else {
-                            withContext(Dispatchers.Main) {
-                                if (viewModel.skipFileDetails.value == true) finish()
+            try {
+                treeUri?.let { folderUri ->
+                    val uriDataList = pendingSelectedUriDataList ?: viewModel.uriDataList.value
+                    if (!uriDataList.isNullOrEmpty()) {
+                        saveMultipleFiles(folderUri.toString(), uriDataList)
+                    } else {
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            val resolvedList = sourceFileUriList?.let { viewModel.getMetadataList(it.map { uri -> uri.toString() }) }
+                            if (!resolvedList.isNullOrEmpty()) {
+                                withContext(Dispatchers.Main) { saveMultipleFiles(folderUri.toString(), resolvedList) }
+                            } else {
+                                withContext(Dispatchers.Main) {
+                                    if (viewModel.skipFileDetails.value == true) finish()
+                                }
                             }
                         }
                     }
+                } ?: run {
+                    if (viewModel.skipFileDetails.value == true) finish()
                 }
-            } ?: run {
+            } catch (e: Exception) {
+                Log.e("DetailsActivity", "Error handling openFolderLauncher result", e)
                 if (viewModel.skipFileDetails.value == true) finish()
             }
         }
