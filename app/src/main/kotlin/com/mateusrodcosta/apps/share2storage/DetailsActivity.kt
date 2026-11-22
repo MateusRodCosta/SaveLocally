@@ -61,11 +61,10 @@ class DetailsActivity : ComponentActivity() {
 
     private fun startSaveService(
         action: String,
-        setup: Intent.() -> Unit = {}
+        setup: Intent.() -> Unit = {},
     ) {
         val intent = Intent(this, SaveLocallyService::class.java).apply {
             this.action = action
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             setup()
         }
         try {
