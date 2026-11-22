@@ -65,18 +65,12 @@ class DetailsActivity : ComponentActivity() {
     ) {
         val intent = Intent(this, SaveLocallyService::class.java).apply {
             this.action = action
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             setup()
         }
         try {
             ContextCompat.startForegroundService(this, intent)
-        } catch (e: SecurityException) {
-            Log.e("DetailsActivity", "Failed to start foreground service", e)
-            try {
-                startService(intent)
-            } catch (e2: Exception) {
-                Log.e("DetailsActivity", "Failed to start service fallback", e2)
-            }
-        } catch (e: IllegalStateException) {
+        } catch (e: Exception) {
             Log.e("DetailsActivity", "Failed to start foreground service", e)
             try {
                 startService(intent)

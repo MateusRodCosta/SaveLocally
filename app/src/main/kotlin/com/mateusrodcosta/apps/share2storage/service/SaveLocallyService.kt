@@ -175,14 +175,18 @@ class SaveLocallyService: Service(), KoinComponent {
             .setOngoing(true)
             .build()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                PRIMARY_FOREGROUND_ID,
-                progressNotification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            )
-        } else {
-            startForeground(PRIMARY_FOREGROUND_ID, progressNotification)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    PRIMARY_FOREGROUND_ID,
+                    progressNotification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                )
+            } else {
+                startForeground(PRIMARY_FOREGROUND_ID, progressNotification)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to start foreground service", e)
         }
 
         if (activeJobs > 1) {
