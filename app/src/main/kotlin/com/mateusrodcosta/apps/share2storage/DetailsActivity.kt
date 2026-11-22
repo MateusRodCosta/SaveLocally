@@ -36,7 +36,6 @@ import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.core.net.toUri
-import androidx.lifecycle.lifecycleScope
 import com.mateusrodcosta.apps.share2storage.core.AppConstants
 import com.mateusrodcosta.apps.share2storage.domain.entity.UriData
 import com.mateusrodcosta.apps.share2storage.features.details.screens.DetailsScreen
@@ -45,9 +44,6 @@ import com.mateusrodcosta.apps.share2storage.features.details.screens.DetailsVie
 import com.mateusrodcosta.apps.share2storage.features.details.screens.MultiDetailsScreen
 import com.mateusrodcosta.apps.share2storage.features.details.utils.result.CreateDocumentWithInitialUri
 import com.mateusrodcosta.apps.share2storage.service.SaveLocallyService
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import com.mateusrodcosta.apps.share2storage.core.resources.R as RResources
 
@@ -71,11 +67,11 @@ class DetailsActivity : ComponentActivity() {
             ContextCompat.startForegroundService(this, intent)
         } catch (e: Exception) {
             Log.e("DetailsActivity", "Failed to start foreground service", e)
-            try {
-                startService(intent)
-            } catch (e2: Exception) {
-                Log.e("DetailsActivity", "Failed to start service fallback", e2)
-            }
+            Toast.makeText(
+                this,
+                RResources.string.message_saved_file_failure,
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
@@ -90,29 +86,20 @@ class DetailsActivity : ComponentActivity() {
                         }
                         finish()
                     } else {
-                        lifecycleScope.launch(Dispatchers.IO) {
-                            val sourceUri = sourceFileUri
-                            val data = viewModel.uriData.value
-                                ?: viewModel.uriDataList.value?.firstOrNull()
-                                ?: sourceUri?.let { viewModel.getMetadata(it.toString()) }
-                                ?: UriData(
-                                    uri = sourceUri?.toString() ?: "",
-                                    displayName = sourceUri?.lastPathSegment ?: "file",
-                                    size = 0L,
-                                    mimeType = sourceUri?.let { u -> runCatching { contentResolver.getType(u) }.getOrNull() } ?: "*/*"
-                                )
+                        val sourceUri = sourceFileUri
+                        val data = viewModel.uriData.value
+                            ?: viewModel.uriDataList.value?.firstOrNull()
+                            ?: sourceUri?.let { UriData(uri = it.toString(), displayName = it.lastPathSegment ?: "file", size = 0L, mimeType = contentResolver.getType(it) ?: "*/*") }
+                            ?: UriData(uri = "", displayName = "file", size = 0L, mimeType = "*/*")
 
-                            withContext(Dispatchers.Main) {
-                                startSaveService(SaveLocallyService.ACTION_SAVE_FILE) {
-                                    putExtra(SaveLocallyService.EXTRA_SOURCE_URI, sourceUri.toString())
-                                    putExtra(SaveLocallyService.EXTRA_TARGET_URI, targetUri.toString())
-                                    putExtra(SaveLocallyService.EXTRA_FILE_NAME, data.displayName)
-                                    putExtra(SaveLocallyService.EXTRA_FILE_SIZE, data.size)
-                                    putExtra(SaveLocallyService.EXTRA_MIME_TYPE, data.mimeType)
-                                }
-                                finish()
-                            }
+                        startSaveService(SaveLocallyService.ACTION_SAVE_FILE) {
+                            putExtra(SaveLocallyService.EXTRA_SOURCE_URI, sourceUri.toString())
+                            putExtra(SaveLocallyService.EXTRA_TARGET_URI, targetUri.toString())
+                            putExtra(SaveLocallyService.EXTRA_FILE_NAME, data.displayName)
+                            putExtra(SaveLocallyService.EXTRA_FILE_SIZE, data.size)
+                            putExtra(SaveLocallyService.EXTRA_MIME_TYPE, data.mimeType)
                         }
+                        finish()
                     }
                 } ?: run {
                     if (viewModel.skipFileDetails.value == true) finish()
@@ -133,15 +120,18 @@ class DetailsActivity : ComponentActivity() {
                     if (!uriDataList.isNullOrEmpty()) {
                         saveZippedFiles(targetZipUri, uriDataList)
                     } else {
-                        lifecycleScope.launch(Dispatchers.IO) {
-                            val resolvedList = sourceFileUriList?.let { viewModel.getMetadataList(it.map { uri -> uri.toString() }) }
-                            if (!resolvedList.isNullOrEmpty()) {
-                                withContext(Dispatchers.Main) { saveZippedFiles(targetZipUri, resolvedList) }
-                            } else {
-                                withContext(Dispatchers.Main) {
-                                    if (viewModel.skipFileDetails.value == true) finish()
-                                }
-                            }
+                        val fallbackList = sourceFileUriList?.map { uri ->
+                            UriData(
+                                uri = uri.toString(),
+                                displayName = uri.lastPathSegment ?: "file",
+                                size = 0L,
+                                mimeType = contentResolver.getType(uri) ?: "*/*"
+                            )
+                        } ?: emptyList()
+                        if (fallbackList.isNotEmpty()) {
+                            saveZippedFiles(targetZipUri, fallbackList)
+                        } else {
+                            if (viewModel.skipFileDetails.value == true) finish()
                         }
                     }
                 } ?: run {
@@ -161,15 +151,18 @@ class DetailsActivity : ComponentActivity() {
                     if (!uriDataList.isNullOrEmpty()) {
                         saveMultipleFiles(folderUri.toString(), uriDataList)
                     } else {
-                        lifecycleScope.launch(Dispatchers.IO) {
-                            val resolvedList = sourceFileUriList?.let { viewModel.getMetadataList(it.map { uri -> uri.toString() }) }
-                            if (!resolvedList.isNullOrEmpty()) {
-                                withContext(Dispatchers.Main) { saveMultipleFiles(folderUri.toString(), resolvedList) }
-                            } else {
-                                withContext(Dispatchers.Main) {
-                                    if (viewModel.skipFileDetails.value == true) finish()
-                                }
-                            }
+                        val fallbackList = sourceFileUriList?.map { uri ->
+                            UriData(
+                                uri = uri.toString(),
+                                displayName = uri.lastPathSegment ?: "file",
+                                size = 0L,
+                                mimeType = contentResolver.getType(uri) ?: "*/*"
+                            )
+                        } ?: emptyList()
+                        if (fallbackList.isNotEmpty()) {
+                            saveMultipleFiles(folderUri.toString(), fallbackList)
+                        } else {
+                            if (viewModel.skipFileDetails.value == true) finish()
                         }
                     }
                 } ?: run {
@@ -182,61 +175,37 @@ class DetailsActivity : ComponentActivity() {
         }
 
     private fun saveMultipleFiles(locationUriString: String, uriDataList: List<UriData>) {
-        lifecycleScope.launch(Dispatchers.IO) {
-            val sourceUris = ArrayList<String>()
-            val targetUris = ArrayList<String>()
-            val fileNames = ArrayList<String>()
-            val fileSizes = ArrayList<Long>()
-            val mimeTypes = ArrayList<String>()
+        val sourceUris = ArrayList(uriDataList.map { it.uri })
+        val fileNames = ArrayList(uriDataList.map { it.displayName })
+        val fileSizes = uriDataList.map { it.size }.toLongArray()
+        val mimeTypes = ArrayList(uriDataList.map { it.mimeType })
 
-            uriDataList.forEach { data ->
-                val sourceUri = data.uri.toUri()
-                val targetUriString = viewModel.createTargetUri(
-                    locationUriString = locationUriString,
-                    displayName = data.displayName,
-                    mimeType = data.mimeType
-                ).getOrNull() ?: return@forEach
-
-                sourceUris.add(sourceUri.toString())
-                targetUris.add(targetUriString)
-                fileNames.add(data.displayName)
-                fileSizes.add(data.size)
-                mimeTypes.add(data.mimeType)
+        if (sourceUris.isNotEmpty()) {
+            startSaveService(SaveLocallyService.ACTION_SAVE_MULTIPLE_FILES) {
+                putExtra(SaveLocallyService.EXTRA_LOCATION_URI, locationUriString)
+                putStringArrayListExtra(SaveLocallyService.EXTRA_SOURCE_URIS, sourceUris)
+                putStringArrayListExtra(SaveLocallyService.EXTRA_FILE_NAMES, fileNames)
+                putExtra(SaveLocallyService.EXTRA_FILE_SIZES, fileSizes)
+                putStringArrayListExtra(SaveLocallyService.EXTRA_MIME_TYPES, mimeTypes)
             }
-
-            if (sourceUris.isNotEmpty()) {
-                withContext(Dispatchers.Main) {
-                    startSaveService(SaveLocallyService.ACTION_SAVE_MULTIPLE_FILES) {
-                        putStringArrayListExtra(SaveLocallyService.EXTRA_SOURCE_URIS, sourceUris)
-                        putStringArrayListExtra(SaveLocallyService.EXTRA_TARGET_URIS, targetUris)
-                        putStringArrayListExtra(SaveLocallyService.EXTRA_FILE_NAMES, fileNames)
-                        putExtra(SaveLocallyService.EXTRA_FILE_SIZES, fileSizes.toLongArray())
-                        putStringArrayListExtra(SaveLocallyService.EXTRA_MIME_TYPES, mimeTypes)
-                    }
-                    finish()
-                }
-            } else {
-                withContext(Dispatchers.Main) { finish() }
-            }
+            finish()
+        } else {
+            finish()
         }
     }
 
     private fun saveZippedFiles(targetZipUri: Uri, uriDataList: List<UriData>) {
-        lifecycleScope.launch(Dispatchers.IO) {
-            val sourceUris = uriDataList.map { it.uri }
-            val fileNames = uriDataList.map { it.displayName }
-            val defaultZipName = getString(RResources.string.save_as_zip_default_filename) + ".zip"
+        val sourceUris = uriDataList.map { it.uri }
+        val fileNames = uriDataList.map { it.displayName }
+        val defaultZipName = getString(RResources.string.save_as_zip_default_filename) + ".zip"
 
-            withContext(Dispatchers.Main) {
-                startSaveService(SaveLocallyService.ACTION_SAVE_ZIPPED_FILES) {
-                    putStringArrayListExtra(SaveLocallyService.EXTRA_SOURCE_URIS, ArrayList(sourceUris))
-                    putStringArrayListExtra(SaveLocallyService.EXTRA_FILE_NAMES, ArrayList(fileNames))
-                    putExtra(SaveLocallyService.EXTRA_TARGET_URI, targetZipUri.toString())
-                    putExtra(SaveLocallyService.EXTRA_FILE_NAME, defaultZipName)
-                }
-                finish()
-            }
+        startSaveService(SaveLocallyService.ACTION_SAVE_ZIPPED_FILES) {
+            putStringArrayListExtra(SaveLocallyService.EXTRA_SOURCE_URIS, ArrayList(sourceUris))
+            putStringArrayListExtra(SaveLocallyService.EXTRA_FILE_NAMES, ArrayList(fileNames))
+            putExtra(SaveLocallyService.EXTRA_TARGET_URI, targetZipUri.toString())
+            putExtra(SaveLocallyService.EXTRA_FILE_NAME, defaultZipName)
         }
+        finish()
     }
 
     private fun checkNotificationPermission() {
@@ -289,21 +258,13 @@ class DetailsActivity : ComponentActivity() {
                         if (asZip) {
                             val location = defaultLocation
                             if (skipPicker == true && location != null) {
-                                lifecycleScope.launch(Dispatchers.IO) {
-                                    val targetZipUriString = viewModel.createTargetUri(
-                                        locationUriString = location,
-                                        displayName = zipDefaultName,
-                                        mimeType = "application/zip"
-                                    ).getOrNull()
-
-                                    if (targetZipUriString != null) {
-                                        saveZippedFiles(targetZipUriString.toUri(), dataList)
-                                    } else {
-                                        withContext(Dispatchers.Main) {
-                                            if (viewModel.skipFileDetails.value == true) finish()
-                                        }
-                                    }
+                                startSaveService(SaveLocallyService.ACTION_SAVE_ZIPPED_FILES) {
+                                    putExtra(SaveLocallyService.EXTRA_LOCATION_URI, location)
+                                    putStringArrayListExtra(SaveLocallyService.EXTRA_SOURCE_URIS, ArrayList(dataList.map { it.uri }))
+                                    putStringArrayListExtra(SaveLocallyService.EXTRA_FILE_NAMES, ArrayList(dataList.map { it.displayName }))
+                                    putExtra(SaveLocallyService.EXTRA_FILE_NAME, zipDefaultName)
                                 }
+                                finish()
                             } else {
                                 createZipFileLauncher.launch(
                                     CreateDocumentWithInitialUri.Input(
@@ -324,31 +285,14 @@ class DetailsActivity : ComponentActivity() {
 
                     data != null -> {
                         if (skipPicker == true && defaultLocation != null) {
-                            lifecycleScope.launch(Dispatchers.IO) {
-                                val saveLocation = defaultLocation ?: return@launch
-                                val targetUriString = viewModel.createTargetUri(
-                                    locationUriString = saveLocation,
-                                    displayName = data.displayName,
-                                    mimeType = data.mimeType
-                                ).getOrNull()
-
-                                if (targetUriString != null) {
-                                    withContext(Dispatchers.Main) {
-                                        startSaveService(SaveLocallyService.ACTION_SAVE_FILE) {
-                                            putExtra(SaveLocallyService.EXTRA_SOURCE_URI, sourceFileUri.toString())
-                                            putExtra(SaveLocallyService.EXTRA_TARGET_URI, targetUriString)
-                                            putExtra(SaveLocallyService.EXTRA_FILE_NAME, data.displayName)
-                                            putExtra(SaveLocallyService.EXTRA_FILE_SIZE, data.size)
-                                            putExtra(SaveLocallyService.EXTRA_MIME_TYPE, data.mimeType)
-                                        }
-                                        finish()
-                                    }
-                                } else {
-                                    withContext(Dispatchers.Main) {
-                                        if (viewModel.skipFileDetails.value == true) finish()
-                                    }
-                                }
+                            startSaveService(SaveLocallyService.ACTION_SAVE_FILE) {
+                                putExtra(SaveLocallyService.EXTRA_SOURCE_URI, sourceFileUri.toString())
+                                putExtra(SaveLocallyService.EXTRA_LOCATION_URI, defaultLocation)
+                                putExtra(SaveLocallyService.EXTRA_FILE_NAME, data.displayName)
+                                putExtra(SaveLocallyService.EXTRA_FILE_SIZE, data.size)
+                                putExtra(SaveLocallyService.EXTRA_MIME_TYPE, data.mimeType)
                             }
+                            finish()
                         } else {
                             createFileLauncher.launch(
                                 CreateDocumentWithInitialUri.Input(

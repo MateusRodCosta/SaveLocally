@@ -37,6 +37,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.net.toUri
 import com.mateusrodcosta.apps.share2storage.R
 import com.mateusrodcosta.apps.share2storage.domain.exception.InsufficientStorageException
+import com.mateusrodcosta.apps.share2storage.domain.usecases.CreateTargetUriUseCase
 import com.mateusrodcosta.apps.share2storage.domain.usecases.SaveFileUseCase
 import com.mateusrodcosta.apps.share2storage.domain.usecases.SaveZippedFilesUseCase
 import kotlinx.coroutines.CancellationException
@@ -57,6 +58,7 @@ class SaveLocallyService: Service(), KoinComponent {
 
     private val saveFileUseCase: SaveFileUseCase by inject()
     private val saveZippedFilesUseCase: SaveZippedFilesUseCase by inject()
+    private val createTargetUriUseCase: CreateTargetUriUseCase by inject()
 
     companion object {
 
@@ -77,6 +79,7 @@ class SaveLocallyService: Service(), KoinComponent {
         const val EXTRA_SOURCE_URIS = "sourceUris"
         const val EXTRA_TARGET_URI = "targetUri"
         const val EXTRA_TARGET_URIS = "targetUris"
+        const val EXTRA_LOCATION_URI = "locationUri"
 
         const val EXTRA_FILE_NAME = "fileName"
         const val EXTRA_FILE_NAMES = "fileNames"
@@ -226,12 +229,21 @@ class SaveLocallyService: Service(), KoinComponent {
                     }
                     ACTION_SAVE_FILE -> {
                         val sourceUri = intent.getStringExtra(EXTRA_SOURCE_URI)
-                        val targetUri = intent.getStringExtra(EXTRA_TARGET_URI)
+                        var targetUri = intent.getStringExtra(EXTRA_TARGET_URI)
+                        val locationUri = intent.getStringExtra(EXTRA_LOCATION_URI)
                         val fileName = intent.getStringExtra(EXTRA_FILE_NAME)
                         val fileSize = intent.getLongExtra(EXTRA_FILE_SIZE, -1L)
                         val mimeType = intent.getStringExtra(EXTRA_MIME_TYPE)
 
-                        Log.d(TAG, "Executing ACTION_SAVE_FILE: sourceUri=$sourceUri, targetUri=$targetUri, fileName=$fileName, fileSize=$fileSize, mimeType=$mimeType")
+                        Log.d(TAG, "Executing ACTION_SAVE_FILE: sourceUri=$sourceUri, targetUri=$targetUri, locationUri=$locationUri, fileName=$fileName, fileSize=$fileSize, mimeType=$mimeType")
+
+                        if (targetUri == null && locationUri != null && fileName != null) {
+                            targetUri = createTargetUriUseCase(
+                                locationUriString = locationUri,
+                                displayName = fileName,
+                                mimeType = mimeType ?: "*/*"
+                            ).getOrNull()
+                        }
 
                         if (sourceUri != null && targetUri != null && fileName != null) {
                             var lastUpdateMs = 0L
@@ -277,11 +289,30 @@ class SaveLocallyService: Service(), KoinComponent {
                     }
                     ACTION_SAVE_MULTIPLE_FILES -> {
                         val sourceUris = intent.getStringArrayListExtra(EXTRA_SOURCE_URIS)
-                        val targetUris = intent.getStringArrayListExtra(EXTRA_TARGET_URIS)
+                        var targetUris = intent.getStringArrayListExtra(EXTRA_TARGET_URIS)
+                        val locationUri = intent.getStringExtra(EXTRA_LOCATION_URI)
                         val fileNames = intent.getStringArrayListExtra(EXTRA_FILE_NAMES)
                         val fileSizes = intent.getLongArrayExtra(EXTRA_FILE_SIZES)
+                        val mimeTypes = intent.getStringArrayListExtra(EXTRA_MIME_TYPES)
 
                         Log.d(TAG, "Executing ACTION_SAVE_MULTIPLE_FILES: count=${sourceUris?.size}")
+
+                        if (targetUris.isNullOrEmpty() && locationUri != null && !sourceUris.isNullOrEmpty() && !fileNames.isNullOrEmpty()) {
+                            val resolvedTargetUris = ArrayList<String>()
+                            for (i in sourceUris.indices) {
+                                val name = fileNames[i]
+                                val mime = mimeTypes?.getOrNull(i) ?: "*/*"
+                                val createdUri = createTargetUriUseCase(
+                                    locationUriString = locationUri,
+                                    displayName = name,
+                                    mimeType = mime
+                                ).getOrNull()
+                                if (createdUri != null) {
+                                    resolvedTargetUris.add(createdUri)
+                                }
+                            }
+                            targetUris = resolvedTargetUris
+                        }
 
                         if (!sourceUris.isNullOrEmpty() &&
                             !targetUris.isNullOrEmpty() &&
@@ -364,7 +395,17 @@ class SaveLocallyService: Service(), KoinComponent {
                     ACTION_SAVE_ZIPPED_FILES -> {
                         val sourceUris = intent.getStringArrayListExtra(EXTRA_SOURCE_URIS)
                         val fileNames = intent.getStringArrayListExtra(EXTRA_FILE_NAMES)
-                        val targetUri = intent.getStringExtra(EXTRA_TARGET_URI)
+                        var targetUri = intent.getStringExtra(EXTRA_TARGET_URI)
+                        val locationUri = intent.getStringExtra(EXTRA_LOCATION_URI)
+
+                        if (targetUri == null && locationUri != null) {
+                            val defaultZipName = intent.getStringExtra(EXTRA_FILE_NAME) ?: (getString(RResources.string.save_as_zip_default_filename) + ".zip")
+                            targetUri = createTargetUriUseCase(
+                                locationUriString = locationUri,
+                                displayName = defaultZipName,
+                                mimeType = "application/zip"
+                            ).getOrNull()
+                        }
 
                         if (!sourceUris.isNullOrEmpty() && !fileNames.isNullOrEmpty() && targetUri != null && sourceUris.size == fileNames.size) {
                             val files = sourceUris.zip(fileNames)
