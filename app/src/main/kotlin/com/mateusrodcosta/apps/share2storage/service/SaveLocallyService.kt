@@ -18,6 +18,7 @@
 package com.mateusrodcosta.apps.share2storage.service
 
 import android.app.DownloadManager
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -33,6 +34,7 @@ import android.text.format.Formatter
 import android.util.Log
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.core.net.toUri
 import com.mateusrodcosta.apps.share2storage.R
 import com.mateusrodcosta.apps.share2storage.domain.exception.InsufficientStorageException
@@ -135,26 +137,17 @@ class SaveLocallyService: Service(), KoinComponent {
         super.onDestroy()
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        super.onTimeout(startId, fgsType)
+        Log.w(TAG, "Foreground service timed out for startId=$startId, fgsType=$fgsType")
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val notificationManager = getSystemService(NotificationManager::class.java)
 
         Log.d(TAG, "onStartCommand: action=${intent?.action}, targetUri=${intent?.getStringExtra(EXTRA_TARGET_URI)}")
-
-        if (intent?.action == ACTION_CANCEL_SAVE) {
-            val notificationIdToCancel = intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1)
-            if (notificationIdToCancel != -1) {
-                val jobToCancel = activeJobsMap.remove(notificationIdToCancel)
-                jobToCancel?.cancel()
-                notificationManager?.cancel(notificationIdToCancel)
-                Toast.makeText(applicationContext, RResources.string.message_save_cancelled, Toast.LENGTH_SHORT).show()
-            }
-            if (activeJobsCount.get() <= 0) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                notificationManager?.cancel(PRIMARY_FOREGROUND_ID)
-                stopSelf(startId)
-            }
-            return START_NOT_STICKY
-        }
 
         val activeJobs = activeJobsCount.incrementAndGet()
         val notificationId = if (activeJobs == 1) PRIMARY_FOREGROUND_ID else startId + PRIMARY_FOREGROUND_ID
@@ -176,19 +169,39 @@ class SaveLocallyService: Service(), KoinComponent {
             .build()
 
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(
-                    PRIMARY_FOREGROUND_ID,
-                    progressNotification,
+            ServiceCompat.startForeground(
+                this,
+                PRIMARY_FOREGROUND_ID,
+                progressNotification,
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                )
-            } else {
-                startForeground(PRIMARY_FOREGROUND_ID, progressNotification)
-            }
+                } else 0
+            )
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start foreground service", e)
-            activeJobsCount.decrementAndGet()
-            stopSelf(startId)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e is ForegroundServiceStartNotAllowedException) {
+                notificationManager?.notify(notificationId, progressNotification)
+            } else {
+                activeJobsCount.decrementAndGet()
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
+        }
+
+        if (intent?.action == ACTION_CANCEL_SAVE) {
+            val notificationIdToCancel = intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1)
+            if (notificationIdToCancel != -1) {
+                val jobToCancel = activeJobsMap.remove(notificationIdToCancel)
+                jobToCancel?.cancel()
+                notificationManager?.cancel(notificationIdToCancel)
+                Toast.makeText(applicationContext, RResources.string.message_save_cancelled, Toast.LENGTH_SHORT).show()
+            }
+            val remainingJobs = activeJobsCount.decrementAndGet()
+            if (remainingJobs <= 0) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                notificationManager?.cancel(PRIMARY_FOREGROUND_ID)
+                stopSelf(startId)
+            }
             return START_NOT_STICKY
         }
 
