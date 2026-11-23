@@ -51,6 +51,8 @@ class PreferencesRepositoryImpl(private val context: Context) : PreferencesRepos
     }
 
     private companion object SharedPreferenceKeys {
+        private const val TAG = "PreferencesRepositoryImpl"
+
         const val DEFAULT_SAVE_LOCATION_KEY: String = "default_save_location"
         const val SKIP_FILE_PICKER_KEY: String = "skip_file_picker"
         const val SKIP_FILE_DETAILS_KEY: String = "skip_file_details"
@@ -71,7 +73,7 @@ class PreferencesRepositoryImpl(private val context: Context) : PreferencesRepos
                     if (hasPersistedPermission) {
                         locationString
                     } else {
-                        Log.w("PreferencesRepositoryImpl", "Persisted URI permission missing for $locationString; clearing.")
+                        Log.w(TAG, "Persisted URI permission missing for $locationString; clearing.")
                         withContext(Dispatchers.IO) {
                             sharedPreferences.edit { remove(DEFAULT_SAVE_LOCATION_KEY) }
                         }
@@ -145,7 +147,7 @@ class PreferencesRepositoryImpl(private val context: Context) : PreferencesRepos
                         }
                         if (takeResult.isFailure) {
                             Log.e(
-                                "PreferencesRepositoryImpl",
+                                TAG,
                                 "Failed to take persistable URI permission for $saveLocationUri",
                                 takeResult.exceptionOrNull(),
                             )
@@ -210,7 +212,7 @@ class PreferencesRepositoryImpl(private val context: Context) : PreferencesRepos
                     PackageManager.DONT_KILL_APP,
                 )
             }.onFailure { e ->
-                Log.e("PreferencesRepositoryImpl", "updateInterceptActionViewIntents error", e)
+                Log.e(TAG, "updateInterceptActionViewIntents error", e)
             }
         }
     }

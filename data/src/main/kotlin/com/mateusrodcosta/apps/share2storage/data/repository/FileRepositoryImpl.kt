@@ -53,6 +53,8 @@ class FileRepositoryImpl(private val context: Context) : FileRepository {
     private val contentResolver: ContentResolver = context.contentResolver
 
     companion object {
+        private const val TAG = "FileRepositoryImpl"
+
         private const val BUFFER_SIZE = 65536 // 64 KB
     }
 
@@ -238,7 +240,7 @@ class FileRepositoryImpl(private val context: Context) : FileRepository {
 
     private fun deleteFile(targetUri: Uri, sourceUri: Uri? = null) {
         if (sourceUri != null && targetUri == sourceUri) {
-            Log.w("FileRepositoryImpl", "Skipping delete: targetUri is identical to sourceUri ($targetUri)")
+            Log.w(TAG, "Skipping delete: targetUri is identical to sourceUri ($targetUri)")
             return
         }
 
@@ -256,7 +258,7 @@ class FileRepositoryImpl(private val context: Context) : FileRepository {
                 }
             }
         }.onFailure { e ->
-            Log.w("FileRepositoryImpl", "Could not delete partially written file: $targetUri", e)
+            Log.w(TAG, "Could not delete partially written file: $targetUri", e)
         }
     }
 

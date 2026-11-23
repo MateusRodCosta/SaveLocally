@@ -28,6 +28,10 @@ import androidx.activity.result.contract.ActivityResultContract
 class CreateDocumentWithInitialUri :
     ActivityResultContract<CreateDocumentWithInitialUri.Input, Uri?>() {
 
+    companion object {
+        private const val TAG = "CreateDocumentWithInitialUri"
+    }
+
     data class Input(val fileName: String, val mimeType: String, val initialUri: Uri?)
 
     override fun createIntent(context: Context, input: Input): Intent {
@@ -36,7 +40,7 @@ class CreateDocumentWithInitialUri :
             .setType(input.mimeType)
             .putExtra(Intent.EXTRA_TITLE, input.fileName)
             .also { i ->
-                Log.d("CreateDocumentWithInitialUri] initialUri", input.initialUri.toString())
+                Log.d(TAG, "initialUri: ${input.initialUri}")
                 input.initialUri?.let { uri ->
                     if (DocumentsContract.isTreeUri(uri)) {
                         runCatching {
@@ -44,7 +48,7 @@ class CreateDocumentWithInitialUri :
                                 uri,
                                 DocumentsContract.getTreeDocumentId(uri)
                             )
-                            Log.d("CreateDocumentWithInitialUri] documentUri", documentUri.toString())
+                            Log.d(TAG, "documentUri: $documentUri")
                             i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, documentUri)
                         }
                     }
