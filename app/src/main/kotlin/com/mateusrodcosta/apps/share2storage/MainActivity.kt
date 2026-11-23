@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.core.animation.doOnEnd
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.navigation.compose.NavHost
@@ -67,6 +68,15 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
             if (isGranted) {
                 Toast.makeText(this, RResources.string.message_notification_permission_granted, Toast.LENGTH_SHORT).show()
+            } else {
+                val messageRes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+                ) {
+                    RResources.string.message_notification_permission_denied
+                } else {
+                    RResources.string.message_notification_permission_check_denied
+                }
+                Toast.makeText(this, messageRes, Toast.LENGTH_LONG).show()
             }
         }
 
@@ -77,8 +87,27 @@ class MainActivity : ComponentActivity() {
                     Manifest.permission.POST_NOTIFICATIONS
                 ) != PackageManager.PERMISSION_GRANTED
             ) {
+                if (shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
+                    Toast.makeText(
+                        this,
+                        RResources.string.message_notification_permission_check_denied,
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
                 requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+                Toast.makeText(
+                    this,
+                    RResources.string.message_notification_permission_check_denied,
+                    Toast.LENGTH_LONG,
+                ).show()
             }
+        } else if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            Toast.makeText(
+                this,
+                RResources.string.message_notification_permission_check_denied,
+                Toast.LENGTH_LONG,
+            ).show()
         }
     }
 

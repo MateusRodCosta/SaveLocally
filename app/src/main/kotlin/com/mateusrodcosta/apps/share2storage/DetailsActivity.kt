@@ -17,10 +17,13 @@
 
 package com.mateusrodcosta.apps.share2storage
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ContentResolver
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
@@ -32,6 +35,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.core.net.toUri
@@ -541,11 +545,31 @@ class DetailsActivity : ComponentActivity() {
         )
     }
 
+    private fun checkNotificationPermission() {
+        val notificationsEnabled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED && NotificationManagerCompat.from(this).areNotificationsEnabled()
+        } else {
+            NotificationManagerCompat.from(this).areNotificationsEnabled()
+        }
+
+        if (!notificationsEnabled) {
+            Toast.makeText(
+                applicationContext,
+                RResources.string.message_notification_permission_check_denied,
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
         if (savedInstanceState == null) {
+            checkNotificationPermission()
             if (viewModel.contentState.value is DetailsContentState.Idle) {
                 handleIntent(intent)
             }
@@ -610,6 +634,7 @@ class DetailsActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        checkNotificationPermission()
         viewModel.resetForNewIntent()
         handleIntent(intent)
     }
