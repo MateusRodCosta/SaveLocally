@@ -182,6 +182,27 @@ class SaveLocallyService : Service(), KoinComponent {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_GRANT_URI) {
+            val progressNotification = NotificationCompat.Builder(this, PROGRESS_CHANNEL_ID)
+                .setContentTitle(getString(RResources.string.app_name))
+                .setContentText(getString(RResources.string.saving_file))
+                .setSmallIcon(R.drawable.ic_notification)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .setOngoing(true)
+                .build()
+            try {
+                ServiceCompat.startForeground(
+                    this,
+                    PRIMARY_FOREGROUND_ID,
+                    progressNotification,
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                    } else 0,
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to start foreground on ACTION_GRANT_URI", e)
+            }
             return START_NOT_STICKY
         }
 

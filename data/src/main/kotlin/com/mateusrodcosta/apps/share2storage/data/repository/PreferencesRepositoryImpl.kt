@@ -35,6 +35,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.withContext
 import org.koin.core.annotation.Single
@@ -58,7 +59,29 @@ class PreferencesRepositoryImpl(private val context: Context) : PreferencesRepos
     }
 
     override val defaultSaveLocation: Flow<String?> =
-        preferenceFlow(DEFAULT_SAVE_LOCATION_KEY, null)
+        preferenceFlow<String?>(DEFAULT_SAVE_LOCATION_KEY, null).map { locationString ->
+            if (locationString == null || locationString == AppConstants.MEDIASTORE_DOWNLOADS_URI) {
+                locationString
+            } else {
+                val uri = runCatching { android.net.Uri.parse(locationString) }.getOrNull()
+                if (uri != null && uri.scheme == ContentResolver.SCHEME_CONTENT) {
+                    val hasPersistedPermission = contentResolver.persistedUriPermissions.any {
+                        it.uri == uri && it.isWritePermission
+                    }
+                    if (hasPersistedPermission) {
+                        locationString
+                    } else {
+                        Log.w("PreferencesRepositoryImpl", "Persisted URI permission missing for $locationString; clearing.")
+                        withContext(Dispatchers.IO) {
+                            sharedPreferences.edit { remove(DEFAULT_SAVE_LOCATION_KEY) }
+                        }
+                        null
+                    }
+                } else {
+                    locationString
+                }
+            }
+        }.flowOn(Dispatchers.IO)
 
     override val skipFileDetails: Flow<Boolean> =
         preferenceFlow(
@@ -90,7 +113,6 @@ class PreferencesRepositoryImpl(private val context: Context) : PreferencesRepos
                 trySend(prefs.getTypedValue(key, defaultValue))
             }
         }
-
         sharedPreferences.registerOnSharedPreferenceChangeListener(listener)
         awaitClose { sharedPreferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }.onStart {
@@ -114,16 +136,21 @@ class PreferencesRepositoryImpl(private val context: Context) : PreferencesRepos
                     saveLocationUri.toString() != AppConstants.MEDIASTORE_DOWNLOADS_URI
                 ) {
                     val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                    val takeResult = runCatching {
-                        contentResolver.takePersistableUriPermission(saveLocationUri, flags)
+                    val alreadyPersisted = contentResolver.persistedUriPermissions.any {
+                        it.uri == saveLocationUri && it.isWritePermission
                     }
-                    if (takeResult.isFailure) {
-                        Log.e(
-                            "PreferencesRepositoryImpl",
-                            "Failed to take persistable URI permission for $saveLocationUri",
-                            takeResult.exceptionOrNull(),
-                        )
-                        return@withContext
+                    if (!alreadyPersisted) {
+                        val takeResult = runCatching {
+                            contentResolver.takePersistableUriPermission(saveLocationUri, flags)
+                        }
+                        if (takeResult.isFailure) {
+                            Log.e(
+                                "PreferencesRepositoryImpl",
+                                "Failed to take persistable URI permission for $saveLocationUri",
+                                takeResult.exceptionOrNull(),
+                            )
+                            return@withContext
+                        }
                     }
                 }
 

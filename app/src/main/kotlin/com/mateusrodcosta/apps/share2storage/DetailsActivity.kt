@@ -110,17 +110,29 @@ class DetailsActivity : ComponentActivity() {
             }
         }
 
+        if (targetContentUris.isNotEmpty()) {
+            val grantIntent = Intent(this, SaveLocallyService::class.java).apply {
+                this.action = SaveLocallyService.ACTION_GRANT_URI
+                clipData = buildClipData("targetUris", targetContentUris)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            }
+            try {
+                ContextCompat.startForegroundService(this, grantIntent)
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to send target URI grantIntent", e)
+            }
+        }
+
         val intent = Intent(this, SaveLocallyService::class.java).apply {
             this.action = action
             setup()
 
-            val primaryGrantUris = sourceContentUris.ifEmpty { targetContentUris }
-            if (primaryGrantUris.isNotEmpty()) {
-                clipData = buildClipData("uris", primaryGrantUris)
+            if (sourceContentUris.isNotEmpty()) {
+                clipData = buildClipData("sourceUris", sourceContentUris)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                if (sourceContentUris.isEmpty() && targetContentUris.isNotEmpty()) {
-                    addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                }
+            } else if (targetContentUris.isNotEmpty()) {
+                clipData = buildClipData("targetUris", targetContentUris)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
             }
         }
         try {
