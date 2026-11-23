@@ -26,11 +26,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -43,7 +43,6 @@ import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -67,7 +66,6 @@ fun MainScreenPreviewLandscape() {
     MainScreen()
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
     windowSizeClass: WindowSizeClass = currentWindowAdaptiveInfoV2().windowSizeClass,
@@ -142,8 +140,9 @@ fun HowToUseHeader(
             Image(
                 painter = headerIcon,
                 contentDescription = appName,
-                modifier = Modifier.scale(1.5f),
+                modifier = Modifier.size(108.dp),
             )
+            Spacer(modifier = Modifier.height(16.dp))
         }
         Text(
             text = howToUseTitle,
@@ -181,7 +180,7 @@ fun HowToUseRow(num: Int?, string: String) {
             if (num == null) "   " else "$num.",
             style = LocalTextStyle.current.copy(fontWeight = FontWeight.Bold),
         )
-    }, headlineContent = {
+    }) {
         Text(string, softWrap = true)
-    })
+    }
 }

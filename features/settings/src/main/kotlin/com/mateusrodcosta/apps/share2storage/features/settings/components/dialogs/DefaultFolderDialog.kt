@@ -69,28 +69,31 @@ fun DefaultFolderDialogContent(
         Card {
             Column {
                 ListItem(
-                    modifier = Modifier.clickable(onClick = {
+                    modifier = Modifier.clickable {
                         clearDefaultSaveLocation()
                         onDismissRequest()
-                    }),
-                    headlineContent = { Text(lastUsed) }
-                )
+                    }
+                ) {
+                    Text(lastUsed)
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     ListItem(
-                        modifier = Modifier.clickable(onClick = {
+                        modifier = Modifier.clickable {
                             selectDownloadsFolder()
                             onDismissRequest()
-                        }),
-                        headlineContent = { Text(downloads) }
-                    )
+                        }
+                    ) {
+                        Text(downloads)
+                    }
                 }
                 ListItem(
-                    modifier = Modifier.clickable(onClick = {
+                    modifier = Modifier.clickable {
                         launchFilePicker()
                         onDismissRequest()
-                    }),
-                    headlineContent = { Text(selectFolder) }
-                )
+                    }
+                ) {
+                    Text(selectFolder)
+                }
             }
         }
     }

@@ -34,8 +34,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
@@ -49,7 +51,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,6 +65,7 @@ import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -97,7 +99,6 @@ fun MultiDetailsScreenPreviewLandscape(@PreviewParameter(SampleMultiUriDataProvi
     MultiDetailsScreen(uriDataList = uriDataList)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MultiDetailsScreen(
     detailsViewModel: DetailsViewModel? = null,
@@ -146,11 +147,19 @@ fun MultiDetailsScreen(
     val saveButtonLabel = stringResource(RResources.string.save_button)
     val noFileFoundLabel = stringResource(RResources.string.no_file_found)
 
-    val selectedItems = collectedUriDataList?.filter { it.uri in selectedUriSet } ?: emptyList()
+    val selectedItems by remember(collectedUriDataList, selectedUriSet) {
+        derivedStateOf {
+            collectedUriDataList?.filter { it.uri in selectedUriSet } ?: emptyList()
+        }
+    }
     val hasSelection = selectedItems.isNotEmpty()
 
     val totalCount = collectedUriDataList?.size ?: 0
-    val allSelected = totalCount > 0 && selectedItems.size == totalCount
+    val allSelected by remember(totalCount, selectedItems) {
+        derivedStateOf {
+            totalCount > 0 && selectedItems.size == totalCount
+        }
+    }
 
     val onToggleSelection: (String) -> Unit = { uri ->
         if (detailsViewModel != null) {
@@ -191,6 +200,12 @@ fun MultiDetailsScreen(
     SaveLocallyTheme {
         Scaffold(topBar = {
             TopAppBar(
+                modifier = if (isMenuExpanded) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { isMenuExpanded = false }
+                } else Modifier,
                 title = {
                     if (totalCount > 0) {
                         Text("${selectedItems.size} / $totalCount")
@@ -200,7 +215,13 @@ fun MultiDetailsScreen(
                 },
                 actions = {
                     if (totalCount > 0) {
-                        TextButton(onClick = toggleSelectAll) {
+                        TextButton(onClick = {
+                            if (isMenuExpanded) {
+                                isMenuExpanded = false
+                            } else {
+                                toggleSelectAll()
+                            }
+                        }) {
                             Text(
                                 if (allSelected) deselectAllLabel
                                 else selectAllLabel
@@ -392,7 +413,12 @@ fun SingleFileDetailsPortrait(
                 onToggleSelection = onToggleSelection,
                 onSaveIndividualFile = onSaveIndividualFile
             )
-            FilePreview(uriData, showFilePreview = showFilePreview)
+            Box(
+                modifier = Modifier.heightIn(max = 240.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                FilePreview(uriData, showFilePreview = showFilePreview)
+            }
             Box {
                 FileInfo(uriData, scrollable = false)
             }
@@ -425,7 +451,12 @@ fun SingleFileDetailsLandscape(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(modifier = Modifier.weight(2.0f)) {
+                Box(
+                    modifier = Modifier
+                        .weight(2.0f)
+                        .fillMaxHeight(),
+                    contentAlignment = Alignment.Center
+                ) {
                     FilePreview(
                         uriData,
                         showFilePreview = showFilePreview,

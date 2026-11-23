@@ -20,8 +20,9 @@ package com.mateusrodcosta.apps.share2storage
 import android.app.Application
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
-import com.mateusrodcosta.apps.share2storage.di.AppModule
+import com.mateusrodcosta.apps.share2storage.core.ui.media.MediaThumbnailKeyer
 import com.mateusrodcosta.apps.share2storage.core.ui.media.ThumbnailFetcher
+import com.mateusrodcosta.apps.share2storage.di.AppModule
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
 import org.koin.core.annotation.KoinApplication
@@ -33,7 +34,9 @@ class SaveLocallyApp: Application(), SingletonImageLoader.Factory {
         super.onCreate()
 
         startKoin<SaveLocallyApp> {
-            androidLogger()
+            if (BuildConfig.DEBUG) {
+                androidLogger()
+            }
             androidContext(this@SaveLocallyApp)
         }
     }
@@ -42,6 +45,7 @@ class SaveLocallyApp: Application(), SingletonImageLoader.Factory {
         return ImageLoader.Builder(context)
             .components {
                 add(ThumbnailFetcher.Factory(context))
+                add(MediaThumbnailKeyer())
             }
             .build()
     }

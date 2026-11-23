@@ -18,6 +18,7 @@
 package com.mateusrodcosta.apps.share2storage.features.details.screens.shared
 
 import android.text.format.Formatter
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -50,8 +52,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import coil3.compose.AsyncImagePainter
-import coil3.compose.SubcomposeAsyncImage
-import coil3.compose.SubcomposeAsyncImageContent
+import coil3.compose.rememberAsyncImagePainter
 import com.mateusrodcosta.apps.share2storage.core.ui.model.MediaThumbnail
 import com.mateusrodcosta.apps.share2storage.domain.entity.UriData
 import com.mateusrodcosta.apps.share2storage.core.resources.R as RResources
@@ -59,9 +60,6 @@ import com.mateusrodcosta.apps.share2storage.core.resources.R as RResources
 @Composable
 fun FileInfoLine(label: String, content: String) {
     ListItem(
-        headlineContent = {
-            Text(label)
-        },
         supportingContent = {
             Text(content, softWrap = true)
         },
@@ -69,7 +67,9 @@ fun FileInfoLine(label: String, content: String) {
             containerColor = Color.Transparent,
             leadingIconColor = MaterialTheme.colorScheme.primary
         )
-    )
+    ) {
+        Text(label)
+    }
 }
 
 @Composable
@@ -141,37 +141,39 @@ fun FilePreview(
     }
 
     Box(
-        modifier = modifier
-            .padding(16.dp)
+        modifier = modifier.padding(16.dp),
+        contentAlignment = Alignment.Center
     ) {
         if (showFilePreview) {
-            SubcomposeAsyncImage(
-                modifier = Modifier.align(Alignment.Center),
-                model = MediaThumbnail(uriData.uri.toUri(), mimeType = uriData.mimeType),
-                contentDescription = appName,
-                contentScale = ContentScale.Fit,
-            ) {
-                val state by painter.state.collectAsState()
+            val thumbnailModel = remember(uriData.uri, uriData.mimeType) {
+                MediaThumbnail(uriData.uri.toUri(), mimeType = uriData.mimeType)
+            }
+            val painter = rememberAsyncImagePainter(model = thumbnailModel)
+            val state by painter.state.collectAsState()
 
-                when (state) {
-                    is AsyncImagePainter.State.Loading -> {
-                        CircularProgressIndicator()
-                    }
-                    // Display fallback icon if can't create thumbnail
-                    is AsyncImagePainter.State.Error -> {
-                        Icon(
-                            modifier = Modifier
-                                .size(128.dp)
-                                .align(Alignment.Center),
-                            imageVector = fallbackFileIcon,
-                            contentDescription = appName,
-                            tint = MaterialTheme.colorScheme.tertiary
-                        )
-                    }
+            when (state) {
+                is AsyncImagePainter.State.Loading -> {
+                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                }
+                // Display fallback icon if can't create thumbnail
+                is AsyncImagePainter.State.Error -> {
+                    Icon(
+                        modifier = Modifier
+                            .size(128.dp)
+                            .align(Alignment.Center),
+                        imageVector = fallbackFileIcon,
+                        contentDescription = appName,
+                        tint = MaterialTheme.colorScheme.tertiary
+                    )
+                }
 
-                    else -> {
-                        SubcomposeAsyncImageContent()
-                    }
+                else -> {
+                    Image(
+                        painter = painter,
+                        contentDescription = appName,
+                        modifier = Modifier.align(Alignment.Center),
+                        contentScale = ContentScale.Fit,
+                    )
                 }
             }
         } else {

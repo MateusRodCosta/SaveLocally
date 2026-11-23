@@ -17,13 +17,10 @@
 
 package com.mateusrodcosta.apps.share2storage
 
-import android.Manifest
 import android.content.ClipData
 import android.content.ContentResolver
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
@@ -458,21 +455,6 @@ class DetailsActivity : ComponentActivity() {
         }
     }
 
-    private fun checkNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(
-                    this,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                Toast.makeText(
-                    this,
-                    RResources.string.message_notification_permission_check_denied,
-                    Toast.LENGTH_LONG,
-                ).show()
-            }
-        }
-    }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -552,7 +534,6 @@ class DetailsActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         if (savedInstanceState == null) {
-            checkNotificationPermission()
             if (viewModel.contentState.value is DetailsContentState.Idle) {
                 handleIntent(intent)
             }

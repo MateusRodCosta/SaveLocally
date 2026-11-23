@@ -17,6 +17,7 @@
 
 package com.mateusrodcosta.apps.share2storage.features.settings
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -37,7 +38,6 @@ import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Link
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -70,19 +70,18 @@ import com.mateusrodcosta.apps.share2storage.core.ui.utils.Utils
 import com.mateusrodcosta.apps.share2storage.domain.repository.PreferencesRepository
 import com.mateusrodcosta.apps.share2storage.features.settings.components.dialogs.DefaultFolderDialog
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import com.mateusrodcosta.apps.share2storage.core.resources.R as RResources
 
 @Preview(apiLevel = 36, showSystemUi = true, showBackground = true)
 @Composable
 fun SettingsScreenPreview() {
-    SettingsScreen()
+    SettingsScreenContent()
 }
 
 @Preview(apiLevel = 36, device = Devices.PIXEL_TABLET, showSystemUi = true, showBackground = true)
 @Composable
 fun SettingsScreenPreviewLandscape() {
-    SettingsScreen()
+    SettingsScreenContent()
 }
 
 @Composable
@@ -97,15 +96,11 @@ fun SettingsScreen(
         }
     }
 
-    val mockDefaultSaveLocation = remember { MutableStateFlow<String?>(null) }
-    val mockSkipFilePicker =
-        remember { MutableStateFlow<Boolean?>(PreferencesRepository.SKIP_FILE_PICKER_DEFAULT) }
-    val mockSkipFileDetails =
-        remember { MutableStateFlow<Boolean?>(PreferencesRepository.SKIP_FILE_DETAILS_DEFAULT) }
-    val mockShowFilePreview =
-        remember { MutableStateFlow<Boolean?>(PreferencesRepository.SHOW_FILE_PREVIEW_DEFAULT) }
-    val mockInterceptActionViewIntents =
-        remember { MutableStateFlow<Boolean?>(PreferencesRepository.INTERCEPT_ACTION_VIEW_INTENTS_DEFAULT) }
+    val defaultSaveLocation by (settingsViewModel?.defaultSaveLocation ?: remember { MutableStateFlow(null) }).collectAsState()
+    val skipFilePicker by (settingsViewModel?.skipFilePicker ?: remember { MutableStateFlow(null) }).collectAsState()
+    val skipFileDetails by (settingsViewModel?.skipFileDetails ?: remember { MutableStateFlow(null) }).collectAsState()
+    val showFilePreview by (settingsViewModel?.showFilePreview ?: remember { MutableStateFlow(null) }).collectAsState()
+    val interceptActionViewIntents by (settingsViewModel?.interceptActionViewIntents ?: remember { MutableStateFlow(null) }).collectAsState()
 
     val listItemColors = ListItemDefaults.colors(
         containerColor = Color.Transparent,
@@ -113,41 +108,31 @@ fun SettingsScreen(
     )
 
     SettingsScreenContent(
-        spDefaultSaveLocation = settingsViewModel?.defaultSaveLocation ?: mockDefaultSaveLocation,
-        spSkipFilePicker = settingsViewModel?.skipFilePicker ?: mockSkipFilePicker,
-        spSkipFileDetails = settingsViewModel?.skipFileDetails ?: mockSkipFileDetails,
-        spShowFilePreview = settingsViewModel?.showFilePreview ?: mockShowFilePreview,
-        spInterceptActionViewIntents = settingsViewModel?.interceptActionViewIntents
-            ?: mockInterceptActionViewIntents,
+        defaultSaveLocation = defaultSaveLocation,
+        skipFilePicker = skipFilePicker ?: PreferencesRepository.SKIP_FILE_PICKER_DEFAULT,
+        skipFileDetails = skipFileDetails ?: PreferencesRepository.SKIP_FILE_DETAILS_DEFAULT,
+        showFilePreview = showFilePreview ?: PreferencesRepository.SHOW_FILE_PREVIEW_DEFAULT,
+        interceptActionViewIntents = interceptActionViewIntents ?: PreferencesRepository.INTERCEPT_ACTION_VIEW_INTENTS_DEFAULT,
         onNavigateToAbout = onNavigateToAbout,
         onBackClick = onBackClick,
         launchFilePicker = { selectFolderLauncher.launch(null) },
         clearDefaultSaveLocation = { settingsViewModel?.clearDefaultSaveLocation() },
         selectDownloadsFolder = { settingsViewModel?.updateDefaultSaveLocationDownloads() },
-        updateSkipFilePicker = { value: Boolean ->
-            settingsViewModel?.updateSkipFilePicker(value)
-        },
-        updateSkipFileDetails = { value: Boolean ->
-            settingsViewModel?.updateSkipFileDetails(value)
-        },
-        updateInterceptActionViewIntents = { value: Boolean ->
-            settingsViewModel?.updateInterceptActionViewIntents(value)
-        },
-        updateShowFilePreview = { value ->
-            settingsViewModel?.updateShowFilePreview(value)
-        },
+        updateSkipFilePicker = { value -> settingsViewModel?.updateSkipFilePicker(value) },
+        updateSkipFileDetails = { value -> settingsViewModel?.updateSkipFileDetails(value) },
+        updateInterceptActionViewIntents = { value -> settingsViewModel?.updateInterceptActionViewIntents(value) },
+        updateShowFilePreview = { value -> settingsViewModel?.updateShowFilePreview(value) },
         listItemColors = listItemColors
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsScreenContent(
-    spDefaultSaveLocation: StateFlow<String?>,
-    spSkipFilePicker: StateFlow<Boolean?>,
-    spSkipFileDetails: StateFlow<Boolean?>,
-    spShowFilePreview: StateFlow<Boolean?>,
-    spInterceptActionViewIntents: StateFlow<Boolean?>,
+fun SettingsScreenContent(
+    defaultSaveLocation: String? = null,
+    skipFilePicker: Boolean = PreferencesRepository.SKIP_FILE_PICKER_DEFAULT,
+    skipFileDetails: Boolean = PreferencesRepository.SKIP_FILE_DETAILS_DEFAULT,
+    showFilePreview: Boolean = PreferencesRepository.SHOW_FILE_PREVIEW_DEFAULT,
+    interceptActionViewIntents: Boolean = PreferencesRepository.INTERCEPT_ACTION_VIEW_INTENTS_DEFAULT,
     onNavigateToAbout: () -> Unit = {},
     onBackClick: () -> Unit = {},
     launchFilePicker: () -> Unit = {},
@@ -198,41 +183,38 @@ private fun SettingsScreenContent(
             ) {
                 SectionHeader(categoryFilePicker)
                 DefaultSaveLocationSetting(
+                    defaultSaveLocation = defaultSaveLocation,
                     launchFilePicker = launchFilePicker,
                     clearDefaultSaveLocation = clearDefaultSaveLocation,
                     selectDownloadsFolder = selectDownloadsFolder,
-                    spDefaultSaveLocation = spDefaultSaveLocation,
                     listItemColors = listItemColors
                 )
                 SkipFilePickerSetting(
-                    spDefaultSaveLocation = spDefaultSaveLocation,
+                    defaultSaveLocation = defaultSaveLocation,
+                    skipFilePicker = skipFilePicker,
                     updateSkipFilePicker = updateSkipFilePicker,
-                    spSkipFilePicker = spSkipFilePicker,
                     listItemColors = listItemColors
                 )
                 SectionHeader(categoryFileDetails)
                 SkipFileDetailsSetting(
+                    skipFileDetails = skipFileDetails,
                     updateSkipFileDetails = updateSkipFileDetails,
-                    spSkipFileDetails = spSkipFileDetails,
                     listItemColors = listItemColors
                 )
                 ShowFilePreviewSetting(
+                    skipFileDetails = skipFileDetails,
+                    showFilePreview = showFilePreview,
                     updateShowFilePreview = updateShowFilePreview,
-                    spShowFilePreview = spShowFilePreview,
-                    spSkipFileDetails = spSkipFileDetails,
                     listItemColors = listItemColors
                 )
                 SectionHeader(categoryIntents)
                 InterceptActionViewIntentsSetting(
+                    interceptActionViewIntents = interceptActionViewIntents,
                     updateInterceptActionViewIntents = updateInterceptActionViewIntents,
-                    spInterceptActionViewIntents = spInterceptActionViewIntents,
                     listItemColors = listItemColors
                 )
                 SectionHeader(categoryAbout)
                 ListItem(
-                    headlineContent = {
-                        Text(aboutTitle)
-                    },
                     leadingContent = {
                         Icon(
                             Icons.AutoMirrored.Filled.HelpOutline,
@@ -241,21 +223,38 @@ private fun SettingsScreenContent(
                     },
                     colors = listItemColors,
                     modifier = Modifier.clickable(onClick = onNavigateToAbout)
-                )
+                ) {
+                    Text(aboutTitle)
+                }
             }
         }
     }
 }
 
+fun formatStoragePath(uriString: String?): String? {
+    if (uriString == null) return null
+    val uri = runCatching { uriString.toUri() }.getOrNull() ?: return uriString
+    val path = uri.path ?: return uriString
+    val decoded = runCatching { Uri.decode(path) }.getOrDefault(path)
+    val treeMatch = Regex("""/tree/[^:]*:(.*)""").find(decoded)
+    if (treeMatch != null) {
+        val relPath = treeMatch.groupValues[1]
+        return if (relPath.isNotBlank()) relPath else "Root"
+    }
+    if (uri.scheme == "file") {
+        return uri.path
+    }
+    return uri.lastPathSegment ?: uriString
+}
+
 @Composable
 fun DefaultSaveLocationSetting(
+    defaultSaveLocation: String?,
     launchFilePicker: () -> Unit,
     clearDefaultSaveLocation: () -> Unit,
     selectDownloadsFolder: () -> Unit = {},
-    spDefaultSaveLocation: StateFlow<String?>,
-    listItemColors: ListItemColors
+    listItemColors: ListItemColors = ListItemDefaults.colors()
 ) {
-    val defaultSaveLocation by spDefaultSaveLocation.collectAsState()
     val openDefaultFolderDialog = remember { mutableStateOf(false) }
 
     val defaultSaveLocationLabel = stringResource(RResources.string.settings_default_save_location)
@@ -275,14 +274,11 @@ fun DefaultSaveLocationSetting(
 
     ListItem(
         modifier = Modifier.clickable { openDefaultFolderDialog.value = true },
-        headlineContent = {
-            Text(defaultSaveLocationLabel)
-        },
         supportingContent = {
             val text = when (defaultSaveLocation) {
                 null -> lastUsedLabel
                 AppConstants.MEDIASTORE_DOWNLOADS_URI -> downloadsLabel
-                else -> defaultSaveLocation?.toUri()?.path ?: lastUsedLabel
+                else -> formatStoragePath(defaultSaveLocation) ?: lastUsedLabel
             }
             Text(text)
         },
@@ -290,38 +286,38 @@ fun DefaultSaveLocationSetting(
             Icon(Icons.Default.Folder, null)
         },
         colors = listItemColors,
-    )
+    ) {
+        Text(defaultSaveLocationLabel)
+    }
 }
 
 @Composable
 fun SkipFilePickerSetting(
-    spDefaultSaveLocation: StateFlow<String?>,
+    defaultSaveLocation: String?,
+    skipFilePicker: Boolean,
     updateSkipFilePicker: (Boolean) -> Unit,
-    spSkipFilePicker: StateFlow<Boolean?>,
-    listItemColors: ListItemColors
+    listItemColors: ListItemColors = ListItemDefaults.colors()
 ) {
-    val skipFilePicker by spSkipFilePicker.collectAsState()
-    val defaultSaveLocation by spDefaultSaveLocation.collectAsState()
-
     val title = stringResource(RResources.string.settings_skip_file_picker)
     val info = stringResource(RResources.string.settings_skip_file_picker_info)
 
-    val checked = if (defaultSaveLocation == null) {
-        false
-    } else {
-        skipFilePicker ?: PreferencesRepository.SKIP_FILE_PICKER_DEFAULT
-    }
     val isDownloadsFolder = defaultSaveLocation == AppConstants.MEDIASTORE_DOWNLOADS_URI
     val isEnabled = defaultSaveLocation != null && !isDownloadsFolder
+    val checked = when {
+        defaultSaveLocation == null -> false
+        isDownloadsFolder -> true
+        else -> skipFilePicker
+    }
 
     ListItem(
-        modifier = if (isEnabled) Modifier.toggleable(
-            value = checked,
-            onValueChange = { updateSkipFilePicker(it) },
-            role = Role.Switch
-        ) else Modifier,
-        headlineContent = {
-            Text(title)
+        modifier = if (isEnabled) {
+            Modifier.toggleable(
+                value = checked,
+                onValueChange = { updateSkipFilePicker(it) },
+                role = Role.Switch
+            )
+        } else {
+            Modifier.alpha(Utils.CONTENT_ALPHA_DISABLED)
         },
         supportingContent = {
             Text(info)
@@ -337,31 +333,26 @@ fun SkipFilePickerSetting(
             )
         },
         colors = listItemColors
-    )
+    ) {
+        Text(title)
+    }
 }
 
 @Composable
 fun SkipFileDetailsSetting(
+    skipFileDetails: Boolean,
     updateSkipFileDetails: (Boolean) -> Unit,
-    spSkipFileDetails: StateFlow<Boolean?>,
-    listItemColors: ListItemColors
+    listItemColors: ListItemColors = ListItemDefaults.colors()
 ) {
-    val skipFileDetails by spSkipFileDetails.collectAsState()
-
     val title = stringResource(RResources.string.settings_skip_file_details_page)
     val info = stringResource(RResources.string.settings_skip_file_details_page_info)
 
-    val checked = skipFileDetails ?: PreferencesRepository.SKIP_FILE_DETAILS_DEFAULT
-
     ListItem(
         modifier = Modifier.toggleable(
-            value = checked,
+            value = skipFileDetails,
             onValueChange = { updateSkipFileDetails(it) },
             role = Role.Switch
         ),
-        headlineContent = {
-            Text(title)
-        },
         supportingContent = {
             Text(info)
         },
@@ -370,69 +361,72 @@ fun SkipFileDetailsSetting(
         },
         trailingContent = {
             Switch(
-                checked = checked,
+                checked = skipFileDetails,
                 onCheckedChange = null
             )
         },
-        colors = listItemColors)
+        colors = listItemColors
+    ) {
+        Text(title)
+    }
 }
 
 @Composable
 fun ShowFilePreviewSetting(
-    spSkipFileDetails: StateFlow<Boolean?>,
+    skipFileDetails: Boolean,
+    showFilePreview: Boolean,
     updateShowFilePreview: (Boolean) -> Unit,
-    spShowFilePreview: StateFlow<Boolean?>,
-    listItemColors: ListItemColors
+    listItemColors: ListItemColors = ListItemDefaults.colors()
 ) {
-    val skipFileDetails by spSkipFileDetails.collectAsState()
-    val showFilePreview by spShowFilePreview.collectAsState()
-
     val title = stringResource(RResources.string.settings_show_file_preview)
     val info = stringResource(RResources.string.settings_show_file_preview_info_all_types)
 
-    val checked = showFilePreview ?: PreferencesRepository.SHOW_FILE_PREVIEW_DEFAULT
+    val isEnabled = !skipFileDetails
 
-    ListItem(modifier = if (skipFileDetails == true) Modifier.alpha(Utils.CONTENT_ALPHA_DISABLED) else Modifier.toggleable(
-        value = checked,
-        onValueChange = { updateShowFilePreview(it) },
-        role = Role.Switch
-    ), headlineContent = {
+    ListItem(
+        modifier = if (isEnabled) {
+            Modifier.toggleable(
+                value = showFilePreview,
+                onValueChange = { updateShowFilePreview(it) },
+                role = Role.Switch
+            )
+        } else {
+            Modifier.alpha(Utils.CONTENT_ALPHA_DISABLED)
+        },
+        supportingContent = {
+            Text(info)
+        },
+        leadingContent = {
+            Icon(Icons.Default.Image, null)
+        },
+        trailingContent = {
+            Switch(
+                enabled = isEnabled,
+                checked = showFilePreview,
+                onCheckedChange = null
+            )
+        },
+        colors = listItemColors
+    ) {
         Text(title)
-    }, supportingContent = {
-        Text(info)
-    }, leadingContent = {
-        Icon(Icons.Default.Image, null)
-    }, trailingContent = {
-        Switch(
-            enabled = skipFileDetails != true,
-            checked = checked,
-            onCheckedChange = null
-        )
-    }, colors = listItemColors)
+    }
 }
 
 @Composable
 fun InterceptActionViewIntentsSetting(
+    interceptActionViewIntents: Boolean,
     updateInterceptActionViewIntents: (Boolean) -> Unit,
-    spInterceptActionViewIntents: StateFlow<Boolean?>,
-    listItemColors: ListItemColors
+    listItemColors: ListItemColors = ListItemDefaults.colors()
 ) {
-    val interceptActionViewIntents by spInterceptActionViewIntents.collectAsState()
-
     val title = stringResource(RResources.string.settings_intercept_action_view_intents)
     val info = stringResource(RResources.string.settings_intercept_action_view_intents_info)
 
-    val checked = interceptActionViewIntents ?: PreferencesRepository.INTERCEPT_ACTION_VIEW_INTENTS_DEFAULT
-
     ListItem(
         modifier = Modifier.toggleable(
-            value = checked,
+            value = interceptActionViewIntents,
             onValueChange = { updateInterceptActionViewIntents(it) },
             role = Role.Switch
         ),
-        headlineContent = {
-            Text(title)
-        },
         supportingContent = {
             Text(info)
         },
@@ -441,9 +435,12 @@ fun InterceptActionViewIntentsSetting(
         },
         trailingContent = {
             Switch(
-                checked = checked,
+                checked = interceptActionViewIntents,
                 onCheckedChange = null
             )
         },
-        colors = listItemColors)
+        colors = listItemColors
+    ) {
+        Text(title)
+    }
 }

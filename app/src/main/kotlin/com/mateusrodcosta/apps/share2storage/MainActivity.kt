@@ -65,12 +65,9 @@ class MainActivity : ComponentActivity() {
 
     private val requestNotificationPermissionLauncher: ActivityResultLauncher<String> =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
-            val messageRes = if (isGranted) {
-                RResources.string.message_notification_permission_granted
-            } else {
-                RResources.string.message_notification_permission_denied
+            if (isGranted) {
+                Toast.makeText(this, RResources.string.message_notification_permission_granted, Toast.LENGTH_SHORT).show()
             }
-            Toast.makeText(this, messageRes, Toast.LENGTH_LONG).show()
         }
 
     private fun checkNotificationPermission() {
@@ -80,9 +77,6 @@ class MainActivity : ComponentActivity() {
                     Manifest.permission.POST_NOTIFICATIONS
                 ) != PackageManager.PERMISSION_GRANTED
             ) {
-                if (shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
-                    Toast.makeText(this, RResources.string.message_notification_permission_check_denied, Toast.LENGTH_LONG).show()
-                }
                 requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
@@ -93,7 +87,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        checkNotificationPermission()
+        if (savedInstanceState == null) {
+            checkNotificationPermission()
+        }
 
         splashScreen.setKeepOnScreenCondition {
             !settingsViewModel.isReady.value

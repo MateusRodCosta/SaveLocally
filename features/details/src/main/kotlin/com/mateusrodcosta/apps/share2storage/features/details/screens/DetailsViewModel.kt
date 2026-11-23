@@ -23,6 +23,9 @@ import com.mateusrodcosta.apps.share2storage.domain.entity.UriData
 import com.mateusrodcosta.apps.share2storage.domain.repository.PreferencesRepository
 import com.mateusrodcosta.apps.share2storage.domain.usecases.GetFileMetadataUseCase
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -190,8 +193,10 @@ class DetailsViewModel(
 
         _contentState.value = DetailsContentState.Loading
         loadJob = viewModelScope.launch {
-            val list = uriStrings.mapNotNull { uriString ->
-                getFileMetadataUseCase(uriString).getOrNull()
+            val list = coroutineScope {
+                uriStrings.map { uriString ->
+                    async { getFileMetadataUseCase(uriString).getOrNull() }
+                }.awaitAll().filterNotNull()
             }
             when {
                 list.isEmpty() -> _contentState.value = DetailsContentState.Empty

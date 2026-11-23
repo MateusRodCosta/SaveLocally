@@ -31,6 +31,7 @@ import coil3.decode.DataSource
 import coil3.fetch.FetchResult
 import coil3.fetch.Fetcher
 import coil3.fetch.ImageFetchResult
+import coil3.key.Keyer
 import coil3.request.Options
 import com.mateusrodcosta.apps.share2storage.core.ui.model.MediaThumbnail
 
@@ -117,9 +118,18 @@ class ThumbnailFetcher(
                         PdfRenderer(pfd).use { renderer ->
                             if (renderer.pageCount > 0) {
                                 renderer.openPage(0).use { page ->
-                                    val targetWidth = if (page.width > 0) page.width.coerceAtMost(data.size.width) else data.size.width
-                                    val targetHeight = if (page.height > 0) page.height.coerceAtMost(data.size.height) else data.size.height
+                                    val pageWidth = page.width.toFloat()
+                                    val pageHeight = page.height.toFloat()
+                                    if (pageWidth <= 0f || pageHeight <= 0f) return@use null
+                                    val scale = minOf(
+                                        data.size.width.toFloat() / pageWidth,
+                                        data.size.height.toFloat() / pageHeight,
+                                        1f
+                                    )
+                                    val targetWidth = (pageWidth * scale).toInt().coerceAtLeast(1)
+                                    val targetHeight = (pageHeight * scale).toInt().coerceAtLeast(1)
                                     createBitmap(targetWidth, targetHeight).also { bitmap ->
+                                        bitmap.eraseColor(android.graphics.Color.WHITE)
                                         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                                     }
                                 }
@@ -130,10 +140,17 @@ class ThumbnailFetcher(
             }
 
             else -> {
+                if (primaryType != "image" && mimeType != "application/octet-stream" && mimeType != "*/*") {
+                    return null
+                }
                 runCatching {
                     val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     context.contentResolver.openInputStream(data.uri)?.use { stream ->
                         BitmapFactory.decodeStream(stream, null, boundsOptions)
+                    }
+
+                    if (boundsOptions.outWidth <= 0 || boundsOptions.outHeight <= 0) {
+                        return null
                     }
 
                     val sampleSize = ThumbnailUtils.calculateInSampleSize(
@@ -146,19 +163,35 @@ class ThumbnailFetcher(
                     }
 
                     decodedBitmap?.let { bitmap ->
-                        val rotation = context.contentResolver.openInputStream(data.uri)?.use { stream ->
+                        val (matrix, needsTransform) = context.contentResolver.openInputStream(data.uri)?.use { stream ->
                             val exif = ExifInterface(stream)
+                            val matrix = android.graphics.Matrix()
+                            var transform = true
                             when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-                                ExifInterface.ORIENTATION_ROTATE_90 -> 90
-                                ExifInterface.ORIENTATION_ROTATE_180 -> 180
-                                ExifInterface.ORIENTATION_ROTATE_270 -> 270
-                                else -> 0
+                                ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+                                ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+                                ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+                                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+                                ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+                                ExifInterface.ORIENTATION_TRANSPOSE -> {
+                                    matrix.postRotate(90f)
+                                    matrix.postScale(-1f, 1f)
+                                }
+                                ExifInterface.ORIENTATION_TRANSVERSE -> {
+                                    matrix.postRotate(270f)
+                                    matrix.postScale(-1f, 1f)
+                                }
+                                else -> transform = false
                             }
-                        } ?: 0
+                            matrix to transform
+                        } ?: (android.graphics.Matrix() to false)
 
-                        if (rotation != 0) {
-                            val matrix = android.graphics.Matrix().apply { postRotate(rotation.toFloat()) }
-                            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+                        if (needsTransform) {
+                            val transformed = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+                            if (transformed != bitmap) {
+                                bitmap.recycle()
+                            }
+                            transformed
                         } else {
                             bitmap
                         }
@@ -176,5 +209,11 @@ class ThumbnailFetcher(
         ): Fetcher {
             return ThumbnailFetcher(context, data)
         }
+    }
+}
+
+class MediaThumbnailKeyer : Keyer<MediaThumbnail> {
+    override fun key(data: MediaThumbnail, options: Options): String {
+        return "${data.uri}_${data.size.width}x${data.size.height}"
     }
 }
