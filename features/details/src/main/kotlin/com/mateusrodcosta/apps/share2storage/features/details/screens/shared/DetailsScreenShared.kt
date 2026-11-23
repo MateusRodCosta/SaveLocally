@@ -21,6 +21,7 @@ import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.VideoFile
+import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -93,9 +95,31 @@ fun FileInfo(
             label = fileTypeLabel,
             content = uriData.mimeType
         )
-        FileInfoLine(
-            label = fileSizeLabel,
-            content = Formatter.formatFileSize(LocalContext.current, uriData.size)
+        if (uriData.size >= 0L) {
+            FileInfoLine(
+                label = fileSizeLabel,
+                content = Formatter.formatFileSize(LocalContext.current, uriData.size)
+            )
+        }
+    }
+}
+
+@Composable
+fun TextPreview(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier
+            .padding(16.dp)
+            .fillMaxWidth()
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp)
         )
     }
 }

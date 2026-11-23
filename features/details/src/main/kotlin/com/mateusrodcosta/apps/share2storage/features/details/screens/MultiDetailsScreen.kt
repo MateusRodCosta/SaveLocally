@@ -65,7 +65,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -105,11 +104,37 @@ fun MultiDetailsScreen(
     uriDataList: List<UriData>? = null,
     showFilePreview: Boolean = true,
     windowSizeClass: WindowSizeClass = currentWindowAdaptiveInfoV2().windowSizeClass,
-    launchFilePicker: (List<UriData>, Boolean) -> Unit = { _, _ -> }
+    launchFilePicker: (List<UriData>, Boolean) -> Unit = { _, _ -> },
 ) {
-    val collectedUriDataList by detailsViewModel?.uriDataList?.collectAsState() ?: remember { mutableStateOf(uriDataList) }
-    val collectedShowFilePreview by detailsViewModel?.showFilePreview?.collectAsState()
-        ?: remember { mutableStateOf(showFilePreview) }
+    val contentState by detailsViewModel?.contentState?.collectAsState()
+        ?: remember(uriDataList) {
+            mutableStateOf(
+                if (uriDataList != null) DetailsContentState.MultipleFiles(uriDataList)
+                else DetailsContentState.Empty
+            )
+        }
+    val preferencesState by detailsViewModel?.preferencesState?.collectAsState()
+        ?: remember(showFilePreview) {
+            mutableStateOf(
+                DetailsPreferencesState(
+                    defaultSaveLocation = null,
+                    skipFilePicker = false,
+                    skipFileDetails = false,
+                    showFilePreview = showFilePreview,
+                )
+            )
+        }
+
+    val collectedUriDataList = (contentState as? DetailsContentState.MultipleFiles)?.uriDataList
+    val collectedShowFilePreview = preferencesState?.showFilePreview == true
+
+    var previewSelectedUris by remember(uriDataList) {
+        mutableStateOf(uriDataList?.map { it.uri }?.toSet() ?: emptySet())
+    }
+    val vmSelectedUris by detailsViewModel?.selectedUris?.collectAsState()
+        ?: remember { mutableStateOf(emptySet()) }
+
+    val selectedUriSet = if (detailsViewModel != null) vmSelectedUris else previewSelectedUris
 
     var isMenuExpanded by remember { mutableStateOf(false) }
 
@@ -121,22 +146,33 @@ fun MultiDetailsScreen(
     val saveButtonLabel = stringResource(RResources.string.save_button)
     val noFileFoundLabel = stringResource(RResources.string.no_file_found)
 
-    val selectedUris = remember(collectedUriDataList) {
-        mutableStateMapOf<String, Boolean>().apply {
-            collectedUriDataList?.forEach { put(it.uri, true) }
-        }
-    }
-
-    val selectedItems = collectedUriDataList?.filter { selectedUris[it.uri] == true } ?: emptyList()
+    val selectedItems = collectedUriDataList?.filter { it.uri in selectedUriSet } ?: emptyList()
     val hasSelection = selectedItems.isNotEmpty()
 
     val totalCount = collectedUriDataList?.size ?: 0
     val allSelected = totalCount > 0 && selectedItems.size == totalCount
 
+    val onToggleSelection: (String) -> Unit = { uri ->
+        if (detailsViewModel != null) {
+            detailsViewModel.toggleSelection(uri)
+        } else {
+            previewSelectedUris = if (uri in previewSelectedUris) {
+                previewSelectedUris - uri
+            } else {
+                previewSelectedUris + uri
+            }
+        }
+    }
+
     val toggleSelectAll: () -> Unit = {
-        val targetState = !allSelected
-        collectedUriDataList?.forEach { data ->
-            selectedUris[data.uri] = targetState
+        if (detailsViewModel != null) {
+            detailsViewModel.toggleSelectAll()
+        } else {
+            previewSelectedUris = if (allSelected) {
+                emptySet()
+            } else {
+                collectedUriDataList?.map { it.uri }?.toSet() ?: emptySet()
+            }
         }
     }
 
@@ -243,14 +279,15 @@ fun MultiDetailsScreen(
                 if (collectedUriDataList != null) {
                     if (useLandscapeLayout) {
                         LazyRow(modifier = Modifier.fillMaxSize()) {
-                            itemsIndexed(collectedUriDataList!!) { _, data ->
+                            itemsIndexed(
+                                items = collectedUriDataList,
+                                key = { _, data -> data.uri }
+                            ) { _, data ->
                                 SingleFileDetailsLandscape(
                                     uriData = data,
-                                    showFilePreview = collectedShowFilePreview == true,
-                                    isChecked = selectedUris[data.uri] == true,
-                                    onToggleSelection = {
-                                        selectedUris[data.uri] = selectedUris[data.uri] != true
-                                    },
+                                    showFilePreview = collectedShowFilePreview,
+                                    isChecked = data.uri in selectedUriSet,
+                                    onToggleSelection = { onToggleSelection(data.uri) },
                                     onSaveIndividualFile = {
                                         launchFilePicker(listOf(data), false)
                                     },
@@ -260,14 +297,15 @@ fun MultiDetailsScreen(
                         }
                     } else {
                         LazyColumn {
-                            itemsIndexed(collectedUriDataList!!) { _, data ->
+                            itemsIndexed(
+                                items = collectedUriDataList,
+                                key = { _, data -> data.uri }
+                            ) { _, data ->
                                 SingleFileDetailsPortrait(
                                     uriData = data,
-                                    showFilePreview = collectedShowFilePreview == true,
-                                    isChecked = selectedUris[data.uri] == true,
-                                    onToggleSelection = {
-                                        selectedUris[data.uri] = selectedUris[data.uri] != true
-                                    },
+                                    showFilePreview = collectedShowFilePreview,
+                                    isChecked = data.uri in selectedUriSet,
+                                    onToggleSelection = { onToggleSelection(data.uri) },
                                     onSaveIndividualFile = {
                                         launchFilePicker(listOf(data), false)
                                     }

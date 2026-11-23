@@ -62,6 +62,7 @@ import com.mateusrodcosta.apps.share2storage.domain.entity.UriData
 import com.mateusrodcosta.apps.share2storage.features.details.model.SampleUriDataProvider
 import com.mateusrodcosta.apps.share2storage.features.details.screens.shared.FileInfo
 import com.mateusrodcosta.apps.share2storage.features.details.screens.shared.FilePreview
+import com.mateusrodcosta.apps.share2storage.features.details.screens.shared.TextPreview
 import com.mateusrodcosta.apps.share2storage.core.resources.R as RResources
 
 @Preview(apiLevel = 36, showSystemUi = true, showBackground = true)
@@ -76,18 +77,39 @@ fun DetailsScreenPreviewLandscape(@PreviewParameter(SampleUriDataProvider::class
     DetailsScreen(uriData = uriData)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DetailsScreen(
     detailsViewModel: DetailsViewModel? = null,
     uriData: UriData? = null,
+    sharedText: String? = null,
+    isLoading: Boolean = false,
     showFilePreview: Boolean = true,
     windowSizeClass: WindowSizeClass = currentWindowAdaptiveInfoV2().windowSizeClass,
-    launchFilePicker: () -> Unit? = {}
+    launchFilePicker: () -> Unit = {},
 ) {
-    val collectedUriData by detailsViewModel?.uriData?.collectAsState() ?: remember { mutableStateOf(uriData) }
-    val collectedShowFilePreview by detailsViewModel?.showFilePreview?.collectAsState()
-        ?: remember { mutableStateOf(showFilePreview) }
+    val contentState by detailsViewModel?.contentState?.collectAsState() ?: remember(uriData, sharedText, isLoading) {
+        val previewState = when {
+            isLoading -> DetailsContentState.Loading
+            sharedText != null && uriData != null -> DetailsContentState.SharedText(sharedText, uriData)
+            uriData != null -> DetailsContentState.SingleFile(uriData)
+            else -> DetailsContentState.Empty
+        }
+        mutableStateOf(previewState)
+    }
+    val preferencesState by detailsViewModel?.preferencesState?.collectAsState()
+        ?: remember(showFilePreview) {
+            mutableStateOf(
+                DetailsPreferencesState(
+                    defaultSaveLocation = null,
+                    skipFilePicker = false,
+                    skipFileDetails = false,
+                    showFilePreview = showFilePreview,
+                )
+            )
+        }
+
+    val collectedShowFilePreview = preferencesState?.showFilePreview == true
+    val canSave = contentState is DetailsContentState.SingleFile || contentState is DetailsContentState.SharedText
 
     val useLandscapeLayout = shouldShowLandscape(windowSizeClass)
     val fileDetailsLabel = stringResource(RResources.string.file_details)
@@ -100,7 +122,7 @@ fun DetailsScreen(
                 title = { Text(fileDetailsLabel) },
             )
         }, floatingActionButton = {
-            if (collectedUriData != null) {
+            if (canSave) {
                 FloatingActionButton(
                     modifier = Modifier.windowInsetsPadding(
                         WindowInsets.systemBars.only(
@@ -125,13 +147,36 @@ fun DetailsScreen(
                     .fillMaxSize()
                     .padding(paddingValues)
             ) {
-                if (collectedUriData != null) {
-                    if (useLandscapeLayout) FileDetailsLandscape(collectedUriData!!, collectedShowFilePreview == true)
-                    else FileDetailsPortrait(collectedUriData!!, collectedShowFilePreview == true)
-                } else Text(
-                    noFileFoundLabel,
-                    style = MaterialTheme.typography.headlineMedium
-                )
+                when (val state = contentState) {
+                    is DetailsContentState.Idle,
+                    is DetailsContentState.Loading -> {
+                        CircularProgressIndicator()
+                    }
+
+                    is DetailsContentState.SingleFile -> {
+                        if (useLandscapeLayout) {
+                            FileDetailsLandscape(state.uriData, collectedShowFilePreview)
+                        } else {
+                            FileDetailsPortrait(state.uriData, collectedShowFilePreview)
+                        }
+                    }
+
+                    is DetailsContentState.SharedText -> {
+                        if (useLandscapeLayout) {
+                            TextDetailsLandscape(state.text, state.uriData)
+                        } else {
+                            TextDetailsPortrait(state.text, state.uriData)
+                        }
+                    }
+
+                    is DetailsContentState.Empty,
+                    is DetailsContentState.MultipleFiles -> {
+                        Text(
+                            noFileFoundLabel,
+                            style = MaterialTheme.typography.headlineMedium
+                        )
+                    }
+                }
             }
         }
     }
@@ -175,7 +220,57 @@ fun FileDetailsLandscape(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(modifier = Modifier.weight(1.0f)) {
-            FilePreview(uriData, showFilePreview = showFilePreview)
+            FilePreview(
+                uriData,
+                showFilePreview = showFilePreview,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+        Box(modifier = Modifier.weight(1.0f)) {
+            FileInfo(uriData)
+        }
+    }
+}
+
+@Composable
+fun TextDetailsPortrait(
+    text: String,
+    uriData: UriData,
+) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceEvenly
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .weight(1.0f),
+            contentAlignment = Alignment.Center,
+        ) {
+            TextPreview(text = text)
+        }
+        Box {
+            FileInfo(uriData)
+        }
+    }
+}
+
+@Composable
+fun TextDetailsLandscape(
+    text: String,
+    uriData: UriData,
+) {
+    Row(
+        modifier = Modifier.fillMaxSize(),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier.weight(1.0f),
+            contentAlignment = Alignment.Center,
+        ) {
+            TextPreview(text = text)
         }
         Box(modifier = Modifier.weight(1.0f)) {
             FileInfo(uriData)

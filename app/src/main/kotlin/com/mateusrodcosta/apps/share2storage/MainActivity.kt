@@ -39,6 +39,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.core.animation.doOnEnd
@@ -59,6 +61,7 @@ import com.mateusrodcosta.apps.share2storage.core.resources.R as RResources
 class MainActivity : ComponentActivity() {
 
     private val settingsViewModel: SettingsViewModel by viewModel()
+    private var openPreferencesFromNewIntent by mutableStateOf(false)
 
     private val requestNotificationPermissionLauncher: ActivityResultLauncher<String> =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
@@ -136,8 +139,16 @@ class MainActivity : ComponentActivity() {
                 SaveLocallyTheme(darkTheme = isDarkTheme) {
                     val navController = rememberNavController()
                     val isFromAppInfo = intent.action == Intent.ACTION_APPLICATION_PREFERENCES
-                    
                     val startDestination = if (isFromAppInfo) Routes.Settings else Routes.Main
+
+                    LaunchedEffect(openPreferencesFromNewIntent) {
+                        if (openPreferencesFromNewIntent) {
+                            openPreferencesFromNewIntent = false
+                            navController.navigate(Routes.Settings) {
+                                launchSingleTop = true
+                            }
+                        }
+                    }
 
                     Box(modifier = Modifier.fillMaxSize()) {
                         NavHost(
@@ -178,6 +189,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == Intent.ACTION_APPLICATION_PREFERENCES) {
+            openPreferencesFromNewIntent = true
         }
     }
 }

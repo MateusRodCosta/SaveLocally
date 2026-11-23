@@ -21,74 +21,207 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mateusrodcosta.apps.share2storage.domain.entity.UriData
 import com.mateusrodcosta.apps.share2storage.domain.repository.PreferencesRepository
-import com.mateusrodcosta.apps.share2storage.domain.usecases.CreateTargetUriUseCase
 import com.mateusrodcosta.apps.share2storage.domain.usecases.GetFileMetadataUseCase
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.koin.core.annotation.KoinViewModel
 
+data class DetailsPreferencesState(
+    val defaultSaveLocation: String?,
+    val skipFilePicker: Boolean,
+    val skipFileDetails: Boolean,
+    val showFilePreview: Boolean,
+)
+
+sealed interface DetailsContentState {
+    data object Idle : DetailsContentState
+    data object Loading : DetailsContentState
+    data class SingleFile(val uriData: UriData) : DetailsContentState
+    data class MultipleFiles(val uriDataList: List<UriData>) : DetailsContentState
+    data class SharedText(val text: String, val uriData: UriData) : DetailsContentState
+    data object Empty : DetailsContentState
+}
+
+data class PendingSingleTarget(
+    val uriData: UriData,
+    val finishAfterSave: Boolean = true,
+)
+
 @KoinViewModel
 class DetailsViewModel(
-    private val preferencesRepository: PreferencesRepository,
+    preferencesRepository: PreferencesRepository,
     private val getFileMetadataUseCase: GetFileMetadataUseCase,
-    private val createTargetUriUseCase: CreateTargetUriUseCase
 ) : ViewModel() {
 
-    val defaultSaveLocation: StateFlow<String?> = preferencesRepository.defaultSaveLocation
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val preferencesState: StateFlow<DetailsPreferencesState?> = combine(
+        preferencesRepository.defaultSaveLocation,
+        preferencesRepository.skipFilePicker,
+        preferencesRepository.skipFileDetails,
+        preferencesRepository.showFilePreview,
+    ) { defaultLocation, skipPicker, skipDetails, showPreview ->
+        DetailsPreferencesState(
+            defaultSaveLocation = defaultLocation,
+            skipFilePicker = skipPicker,
+            skipFileDetails = skipDetails,
+            showFilePreview = showPreview,
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    val skipFilePicker: StateFlow<Boolean?> = preferencesRepository.skipFilePicker
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    private val _contentState = MutableStateFlow<DetailsContentState>(DetailsContentState.Idle)
+    val contentState: StateFlow<DetailsContentState> = _contentState.asStateFlow()
 
-    val skipFileDetails: StateFlow<Boolean?> = preferencesRepository.skipFileDetails
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    private val _selectedUris = MutableStateFlow<Set<String>>(emptySet())
+    val selectedUris: StateFlow<Set<String>> = _selectedUris.asStateFlow()
 
-    val showFilePreview: StateFlow<Boolean?> = preferencesRepository.showFilePreview
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    private var hasRestoredSelection: Boolean = false
+    private var loadJob: Job? = null
 
-    private val _uriData = MutableStateFlow<UriData?>(null)
-    val uriData: StateFlow<UriData?> = _uriData.asStateFlow()
+    var hasAutoLaunched: Boolean = false
+        private set
 
-    private val _uriDataList = MutableStateFlow<List<UriData>?>(null)
-    val uriDataList: StateFlow<List<UriData>?> = _uriDataList.asStateFlow()
+    var pendingSingleTarget: PendingSingleTarget? = null
+        private set
+
+    var pendingMultiTarget: List<UriData>? = null
+        private set
+
+    fun markAutoLaunched() {
+        hasAutoLaunched = true
+    }
+
+    fun setPendingSingleTarget(target: UriData, finishAfterSave: Boolean = true) {
+        pendingSingleTarget = PendingSingleTarget(
+            uriData = target,
+            finishAfterSave = finishAfterSave,
+        )
+    }
+
+    fun consumePendingSingleTarget(): PendingSingleTarget? {
+        val target = pendingSingleTarget
+        pendingSingleTarget = null
+        return target
+    }
+
+    fun setPendingMultiTarget(targets: List<UriData>?) {
+        pendingMultiTarget = targets
+    }
+
+    fun consumePendingMultiTarget(): List<UriData>? {
+        val targets = pendingMultiTarget
+        pendingMultiTarget = null
+        return targets
+    }
+
+    fun restoreSavedState(
+        hasAutoLaunched: Boolean,
+        selectedUris: Set<String>?,
+        pendingSingleTarget: PendingSingleTarget?,
+        pendingMultiTarget: List<UriData>?,
+    ) {
+        this.hasAutoLaunched = hasAutoLaunched
+        if (selectedUris != null) {
+            _selectedUris.value = selectedUris
+            hasRestoredSelection = true
+        }
+        this.pendingSingleTarget = pendingSingleTarget
+        this.pendingMultiTarget = pendingMultiTarget
+    }
+
+    fun resetForNewIntent() {
+        loadJob?.cancel()
+        loadJob = null
+        hasAutoLaunched = false
+        hasRestoredSelection = false
+        pendingSingleTarget = null
+        pendingMultiTarget = null
+        _selectedUris.value = emptySet()
+        _contentState.value = DetailsContentState.Idle
+    }
+
+    fun setSharedText(text: String, fileName: String = "text.txt") {
+        loadJob?.cancel()
+        val sizeBytes = text.toByteArray(Charsets.UTF_8).size.toLong()
+        _contentState.value = DetailsContentState.SharedText(
+            text = text,
+            uriData = UriData(
+                uri = "",
+                displayName = fileName,
+                mimeType = "text/plain",
+                size = sizeBytes,
+            ),
+        )
+    }
+
+    fun setEmptyContent() {
+        loadJob?.cancel()
+        _contentState.value = DetailsContentState.Empty
+    }
 
     fun loadMetadata(uriString: String) {
-        viewModelScope.launch {
-            getFileMetadataUseCase(uriString).onSuccess {
-                _uriData.value = it
-            }
+        loadJob?.cancel()
+        _contentState.value = DetailsContentState.Loading
+        loadJob = viewModelScope.launch {
+            getFileMetadataUseCase(uriString)
+                .onSuccess { data ->
+                    _contentState.value = DetailsContentState.SingleFile(data)
+                }
+                .onFailure {
+                    _contentState.value = DetailsContentState.Empty
+                }
         }
     }
 
     fun loadMetadataList(uriStrings: List<String>) {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        if (uriStrings.isEmpty()) {
+            _contentState.value = DetailsContentState.Empty
+            return
+        }
+        if (uriStrings.size == 1) {
+            loadMetadata(uriStrings.first())
+            return
+        }
+
+        _contentState.value = DetailsContentState.Loading
+        loadJob = viewModelScope.launch {
             val list = uriStrings.mapNotNull { uriString ->
                 getFileMetadataUseCase(uriString).getOrNull()
             }
-            if (list.isNotEmpty()) {
-                _uriDataList.value = list
-                _uriData.value = list.firstOrNull()
+            when {
+                list.isEmpty() -> _contentState.value = DetailsContentState.Empty
+                list.size == 1 -> _contentState.value = DetailsContentState.SingleFile(list.first())
+                else -> {
+                    val allUris = list.map { it.uri }.toSet()
+                    if (hasRestoredSelection) {
+                        _selectedUris.value = _selectedUris.value.intersect(allUris)
+                        hasRestoredSelection = false
+                    } else {
+                        _selectedUris.value = allUris
+                    }
+                    _contentState.value = DetailsContentState.MultipleFiles(list)
+                }
             }
         }
     }
 
-    suspend fun getMetadata(uriString: String): UriData? {
-        return getFileMetadataUseCase(uriString).getOrNull()
+    fun toggleSelection(uri: String) {
+        val current = _selectedUris.value
+        _selectedUris.value = if (uri in current) current - uri else current + uri
     }
 
-    suspend fun getMetadataList(uriStrings: List<String>): List<UriData> {
-        return uriStrings.mapNotNull { getFileMetadataUseCase(it).getOrNull() }
-    }
-
-    suspend fun createTargetUri(
-        locationUriString: String,
-        displayName: String,
-        mimeType: String
-    ): Result<String> {
-        return createTargetUriUseCase(locationUriString, displayName, mimeType)
+    fun toggleSelectAll() {
+        val list = (_contentState.value as? DetailsContentState.MultipleFiles)?.uriDataList ?: return
+        val allUris = list.map { it.uri }.toSet()
+        _selectedUris.value = if (_selectedUris.value.size == allUris.size) {
+            emptySet()
+        } else {
+            allUris
+        }
     }
 }

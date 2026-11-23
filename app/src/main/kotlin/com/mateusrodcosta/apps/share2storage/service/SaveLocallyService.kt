@@ -73,6 +73,7 @@ class SaveLocallyService: Service(), KoinComponent {
         const val ACTION_SAVE_MULTIPLE_FILES = "ACTION_SAVE_MULTIPLE_FILES"
         const val ACTION_SAVE_ZIPPED_FILES = "ACTION_SAVE_ZIPPED_FILES"
         const val ACTION_CANCEL_SAVE = "ACTION_CANCEL_SAVE"
+        const val ACTION_GRANT_URI = "ACTION_GRANT_URI"
 
         const val EXTRA_TEXT = "text"
         const val EXTRA_SOURCE_URI = "sourceUri"
@@ -147,6 +148,10 @@ class SaveLocallyService: Service(), KoinComponent {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_GRANT_URI) {
+            return START_NOT_STICKY
+        }
+
         val notificationManager = getSystemService(NotificationManager::class.java)
 
         Log.d(TAG, "onStartCommand: action=${intent?.action}, targetUri=${intent?.getStringExtra(EXTRA_TARGET_URI)}")
@@ -218,8 +223,19 @@ class SaveLocallyService: Service(), KoinComponent {
                 val result: Result<Unit>? = when (intent?.action) {
                     ACTION_SAVE_TEXT -> {
                         val text = intent.getStringExtra(EXTRA_TEXT)
-                        val targetUri = intent.getStringExtra(EXTRA_TARGET_URI)
-                        Log.d(TAG, "Executing ACTION_SAVE_TEXT: targetUri=$targetUri")
+                        var targetUri = intent.getStringExtra(EXTRA_TARGET_URI)
+                        val locationUri = intent.getStringExtra(EXTRA_LOCATION_URI)
+                        val fileName = intent.getStringExtra(EXTRA_FILE_NAME) ?: "text.txt"
+                        Log.d(TAG, "Executing ACTION_SAVE_TEXT: targetUri=$targetUri, locationUri=$locationUri")
+
+                        if (targetUri == null && locationUri != null) {
+                            targetUri = createTargetUriUseCase(
+                                locationUriString = locationUri,
+                                displayName = fileName,
+                                mimeType = "text/plain"
+                            ).getOrNull()
+                        }
+
                         if (text != null && targetUri != null) {
                             saveFileUseCase.saveText(text, targetUri)
                         } else {

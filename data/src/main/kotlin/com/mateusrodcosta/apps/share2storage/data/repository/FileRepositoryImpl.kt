@@ -30,6 +30,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.system.Os
 import android.util.Log
+import android.webkit.MimeTypeMap
 import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
 import com.mateusrodcosta.apps.share2storage.core.AppConstants
@@ -41,6 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.koin.core.annotation.Single
+import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
@@ -265,20 +267,57 @@ class FileRepositoryImpl(private val context: Context) : FileRepository {
         withContext(Dispatchers.IO) {
             runCatching {
                 val uri = uriString.toUri()
-                val type = contentResolver.getType(uri) ?: "*/*"
+
+                if (uri.scheme == ContentResolver.SCHEME_FILE) {
+                    val file = uri.path?.let { File(it) }
+                    val displayName = file?.name?.takeIf { it.isNotBlank() }
+                        ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+                        ?: "file"
+                    val extension = displayName.substringAfterLast('.', "").lowercase()
+                    val mimeType = extension.takeIf { it.isNotEmpty() }
+                        ?.let { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) }
+                        ?: "*/*"
+                    val size = if (file != null && file.exists()) file.length() else -1L
+                    return@runCatching UriData(uriString, displayName, mimeType, size)
+                }
+
+                val type = runCatching { contentResolver.getType(uri) }.getOrNull()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: "*/*"
+
+                val fallbackName = uri.lastPathSegment
+                    ?.substringAfterLast('/')
+                    ?.takeIf { it.isNotBlank() }
+                    ?: "file"
 
                 val projection = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
-                val cursor = contentResolver.query(uri, projection, null, null, null)
-                    ?: throw IOException("Could not query metadata for URI: $uri")
-
-                val (displayName, size) = cursor.use {
-                    if (!it.moveToFirst()) throw IOException("Empty cursor for metadata of URI: $uri")
-                    val nameIndex = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    val sizeIndex = it.getColumnIndex(OpenableColumns.SIZE)
-                    val name = if (nameIndex != -1) it.getString(nameIndex) ?: "unknown" else "unknown"
-                    val s = if (sizeIndex != -1) it.getLong(sizeIndex) else 0L
-                    name to s
+                val cursor = try {
+                    contentResolver.query(uri, projection, null, null, null)
+                } catch (e: SecurityException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
                 }
+
+                val (displayName, size) = cursor?.use {
+                    if (!it.moveToFirst()) {
+                        fallbackName to -1L
+                    } else {
+                        val nameIndex = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        val sizeIndex = it.getColumnIndex(OpenableColumns.SIZE)
+                        val name = if (nameIndex != -1 && !it.isNull(nameIndex)) {
+                            it.getString(nameIndex)?.takeIf { s -> s.isNotBlank() } ?: fallbackName
+                        } else {
+                            fallbackName
+                        }
+                        val s = if (sizeIndex != -1 && !it.isNull(sizeIndex)) {
+                            it.getLong(sizeIndex)
+                        } else {
+                            -1L
+                        }
+                        name to s
+                    }
+                } ?: (fallbackName to -1L)
 
                 UriData(uriString, displayName, type, size)
             }
