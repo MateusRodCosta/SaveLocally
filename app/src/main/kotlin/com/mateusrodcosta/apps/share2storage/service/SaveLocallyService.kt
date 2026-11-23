@@ -18,11 +18,13 @@
 package com.mateusrodcosta.apps.share2storage.service
 
 import android.app.DownloadManager
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.Uri
@@ -35,6 +37,7 @@ import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.net.toUri
+import com.mateusrodcosta.apps.share2storage.DetailsActivity
 import com.mateusrodcosta.apps.share2storage.R
 import com.mateusrodcosta.apps.share2storage.domain.exception.InsufficientStorageException
 import com.mateusrodcosta.apps.share2storage.domain.usecases.CreateTargetUriUseCase
@@ -46,15 +49,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import com.mateusrodcosta.apps.share2storage.core.resources.R as RResources
 
-class SaveLocallyService: Service(), KoinComponent {
+class SaveLocallyService : Service(), KoinComponent {
 
     private val saveFileUseCase: SaveFileUseCase by inject()
     private val saveZippedFilesUseCase: SaveZippedFilesUseCase by inject()
@@ -64,7 +69,8 @@ class SaveLocallyService: Service(), KoinComponent {
 
         private const val TAG = "SaveLocallyService"
 
-        private const val PROGRESS_CHANNEL_ID = "save_locally_in_progress_channel"
+        private const val OLD_PROGRESS_CHANNEL_ID = "save_locally_in_progress_channel"
+        private const val PROGRESS_CHANNEL_ID = "save_locally_in_progress_channel_v2"
         private const val RESULT_CHANNEL_ID = "save_locally_finished_channel"
         private const val PRIMARY_FOREGROUND_ID = 1000
 
@@ -91,25 +97,38 @@ class SaveLocallyService: Service(), KoinComponent {
         const val EXTRA_NOTIFICATION_ID = "notificationId"
     }
 
+    private data class OperationResult(
+        val result: Result<Unit>,
+        val destinationUri: Uri?,
+        val displayTitle: String,
+    )
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeJobsCount = AtomicInteger(0)
     private val activeJobsMap = ConcurrentHashMap<Int, Job>()
+    private val activeJobNotificationsMap = ConcurrentHashMap<Int, Notification>()
+    private val notificationIdCounter = AtomicInteger(PRIMARY_FOREGROUND_ID)
 
     private fun createNotificationChannels() {
         val notificationManager = getSystemService(NotificationManager::class.java) ?: return
 
+        runCatching {
+            notificationManager.deleteNotificationChannel(OLD_PROGRESS_CHANNEL_ID)
+        }
+
         val progressChannel = NotificationChannel(
             PROGRESS_CHANNEL_ID,
             getString(RResources.string.notification_channel_name_in_progress),
-            NotificationManager.IMPORTANCE_DEFAULT
+            NotificationManager.IMPORTANCE_LOW,
         ).apply {
             description = getString(RResources.string.notification_channel_description_in_progress)
+            setShowBadge(false)
         }
 
         val resultChannel = NotificationChannel(
             RESULT_CHANNEL_ID,
             getString(RResources.string.notification_channel_name_finished),
-            NotificationManager.IMPORTANCE_DEFAULT
+            NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
             description = getString(RResources.string.notification_channel_description_finished)
         }
@@ -126,7 +145,7 @@ class SaveLocallyService: Service(), KoinComponent {
             this,
             notificationId,
             cancelIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
 
@@ -143,8 +162,22 @@ class SaveLocallyService: Service(), KoinComponent {
     override fun onTimeout(startId: Int, fgsType: Int) {
         super.onTimeout(startId, fgsType)
         Log.w(TAG, "Foreground service timed out for startId=$startId, fgsType=$fgsType")
+        activeJobsMap.values.forEach { it.cancel() }
+        activeJobsMap.clear()
+        activeJobNotificationsMap.clear()
+        activeJobsCount.set(0)
+
+        val notificationManager = getSystemService(NotificationManager::class.java)
+        val timeoutNotification = NotificationCompat.Builder(this, RESULT_CHANNEL_ID)
+            .setContentTitle(getString(RResources.string.app_name))
+            .setContentText(getString(RResources.string.message_saved_file_failure))
+            .setSmallIcon(R.drawable.ic_notification)
+            .setAutoCancel(true)
+            .build()
+        notificationManager?.notify(PRIMARY_FOREGROUND_ID + 99999, timeoutNotification)
+
         stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf(startId)
+        stopSelf()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -154,10 +187,47 @@ class SaveLocallyService: Service(), KoinComponent {
 
         val notificationManager = getSystemService(NotificationManager::class.java)
 
+        if (intent?.action == ACTION_CANCEL_SAVE) {
+            val notificationIdToCancel = intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1)
+            if (notificationIdToCancel != -1) {
+                val jobToCancel = activeJobsMap.remove(notificationIdToCancel)
+                activeJobNotificationsMap.remove(notificationIdToCancel)
+                jobToCancel?.cancel()
+                notificationManager?.cancel(notificationIdToCancel)
+                Toast.makeText(applicationContext, RResources.string.message_save_cancelled, Toast.LENGTH_SHORT).show()
+
+                if (notificationIdToCancel == PRIMARY_FOREGROUND_ID) {
+                    val nextActive = activeJobNotificationsMap.entries.firstOrNull()
+                    if (nextActive != null) {
+                        try {
+                            ServiceCompat.startForeground(
+                                this,
+                                PRIMARY_FOREGROUND_ID,
+                                nextActive.value,
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                                } else 0,
+                            )
+                            notificationManager?.cancel(nextActive.key)
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Failed to promote secondary job notification", e)
+                        }
+                    }
+                }
+            }
+
+            if (activeJobsMap.isEmpty() && activeJobsCount.get() <= 0) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                notificationManager?.cancel(PRIMARY_FOREGROUND_ID)
+                stopSelf()
+            }
+            return START_NOT_STICKY
+        }
+
         Log.d(TAG, "onStartCommand: action=${intent?.action}, targetUri=${intent?.getStringExtra(EXTRA_TARGET_URI)}")
 
         val activeJobs = activeJobsCount.incrementAndGet()
-        val notificationId = if (activeJobs == 1) PRIMARY_FOREGROUND_ID else startId + PRIMARY_FOREGROUND_ID
+        val notificationId = if (activeJobs == 1) PRIMARY_FOREGROUND_ID else notificationIdCounter.incrementAndGet()
 
         val initialFileName = intent?.getStringExtra(EXTRA_FILE_NAME) ?: getString(RResources.string.app_name)
         val cancelPendingIntent = buildCancelPendingIntent(notificationId)
@@ -166,49 +236,37 @@ class SaveLocallyService: Service(), KoinComponent {
             .setContentTitle(initialFileName)
             .setContentText(getString(RResources.string.saving_file))
             .setSmallIcon(R.drawable.ic_notification)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
             .addAction(
                 R.drawable.ic_notification,
                 getString(RResources.string.cancel_button),
-                cancelPendingIntent
+                cancelPendingIntent,
             )
             .setOngoing(true)
             .build()
 
-        try {
-            ServiceCompat.startForeground(
-                this,
-                PRIMARY_FOREGROUND_ID,
-                progressNotification,
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                } else 0
-            )
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to start foreground service", e)
-            activeJobsCount.decrementAndGet()
-            stopSelf(startId)
-            return START_NOT_STICKY
-        }
+        activeJobNotificationsMap[notificationId] = progressNotification
 
-        if (intent?.action == ACTION_CANCEL_SAVE) {
-            val notificationIdToCancel = intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1)
-            if (notificationIdToCancel != -1) {
-                val jobToCancel = activeJobsMap.remove(notificationIdToCancel)
-                jobToCancel?.cancel()
-                notificationManager?.cancel(notificationIdToCancel)
-                Toast.makeText(applicationContext, RResources.string.message_save_cancelled, Toast.LENGTH_SHORT).show()
+        if (activeJobs == 1) {
+            try {
+                ServiceCompat.startForeground(
+                    this,
+                    PRIMARY_FOREGROUND_ID,
+                    progressNotification,
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                    } else 0,
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to start foreground service", e)
+                activeJobsCount.decrementAndGet()
+                activeJobNotificationsMap.remove(notificationId)
+                stopSelf()
+                return START_NOT_STICKY
             }
-            val remainingJobs = activeJobsCount.decrementAndGet()
-            if (remainingJobs <= 0) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                notificationManager?.cancel(PRIMARY_FOREGROUND_ID)
-                stopSelf(startId)
-            }
-            return START_NOT_STICKY
-        }
-
-        if (activeJobs > 1) {
+        } else {
             notificationManager?.notify(notificationId, progressNotification)
         }
 
@@ -220,7 +278,7 @@ class SaveLocallyService: Service(), KoinComponent {
                     }
                 }
 
-                val result: Result<Unit>? = when (intent?.action) {
+                val operationResult: OperationResult? = when (intent?.action) {
                     ACTION_SAVE_TEXT -> {
                         val text = intent.getStringExtra(EXTRA_TEXT)
                         var targetUri = intent.getStringExtra(EXTRA_TARGET_URI)
@@ -232,80 +290,105 @@ class SaveLocallyService: Service(), KoinComponent {
                             targetUri = createTargetUriUseCase(
                                 locationUriString = locationUri,
                                 displayName = fileName,
-                                mimeType = "text/plain"
+                                mimeType = "text/plain",
                             ).getOrNull()
                         }
 
-                        if (text != null && targetUri != null) {
+                        val result = if (text != null && targetUri != null) {
                             saveFileUseCase.saveText(text, targetUri)
                         } else {
                             Log.e(TAG, "ACTION_SAVE_TEXT missing text or targetUri")
-                            Result.failure(IllegalArgumentException("Missing params"))
+                            Result.failure(IllegalArgumentException("Missing text or targetUri"))
                         }
+
+                        OperationResult(
+                            result = result,
+                            destinationUri = targetUri?.toUri(),
+                            displayTitle = fileName,
+                        )
                     }
+
                     ACTION_SAVE_FILE -> {
                         val sourceUri = intent.getStringExtra(EXTRA_SOURCE_URI)
                         var targetUri = intent.getStringExtra(EXTRA_TARGET_URI)
                         val locationUri = intent.getStringExtra(EXTRA_LOCATION_URI)
-                        val fileName = intent.getStringExtra(EXTRA_FILE_NAME)
+                        val fileName = intent.getStringExtra(EXTRA_FILE_NAME) ?: "file"
                         val fileSize = intent.getLongExtra(EXTRA_FILE_SIZE, -1L)
                         val mimeType = intent.getStringExtra(EXTRA_MIME_TYPE)
 
                         Log.d(TAG, "Executing ACTION_SAVE_FILE: sourceUri=$sourceUri, targetUri=$targetUri, locationUri=$locationUri, fileName=$fileName, fileSize=$fileSize, mimeType=$mimeType")
 
-                        if (targetUri == null && locationUri != null && fileName != null) {
+                        if (targetUri == null && locationUri != null) {
                             targetUri = createTargetUriUseCase(
                                 locationUriString = locationUri,
                                 displayName = fileName,
-                                mimeType = mimeType ?: "*/*"
+                                mimeType = mimeType ?: "*/*",
                             ).getOrNull()
                         }
 
-                        if (sourceUri != null && targetUri != null && fileName != null) {
+                        val result = if (sourceUri != null && targetUri != null) {
                             var lastUpdateMs = 0L
                             val updateIntervalMs = 250L
 
                             saveFileUseCase.saveFile(sourceUri, targetUri, totalBytes = fileSize) { bytesCopied, totalBytes ->
                                 val now = System.currentTimeMillis()
-                                if (now - lastUpdateMs >= updateIntervalMs || bytesCopied == totalBytes) {
+                                if (now - lastUpdateMs >= updateIntervalMs || (totalBytes > 0L && bytesCopied == totalBytes)) {
                                     lastUpdateMs = now
 
                                     val copiedStr = Formatter.formatShortFileSize(
                                         this@SaveLocallyService,
-                                        bytesCopied
+                                        bytesCopied,
                                     )
-                                    val totalStr = Formatter.formatShortFileSize(
-                                        this@SaveLocallyService,
-                                        totalBytes
-                                    )
+                                    val isIndeterminate = totalBytes <= 0L
+                                    val progressText = if (isIndeterminate) {
+                                        copiedStr
+                                    } else {
+                                        val totalStr = Formatter.formatShortFileSize(
+                                            this@SaveLocallyService,
+                                            totalBytes,
+                                        )
+                                        "$copiedStr / $totalStr"
+                                    }
 
-                                    val percent = if (totalBytes > 0L) ((bytesCopied * 100) / totalBytes).toInt() else 100
+                                    val percent = if (totalBytes > 0L) {
+                                        ((bytesCopied * 100) / totalBytes).toInt().coerceIn(0, 100)
+                                    } else 0
 
                                     val updatedNotification =
                                         NotificationCompat.Builder(this@SaveLocallyService, PROGRESS_CHANNEL_ID)
                                             .setContentTitle(fileName)
-                                            .setContentText("$copiedStr / $totalStr")
+                                            .setContentText(progressText)
                                             .setSmallIcon(R.drawable.ic_notification)
-                                            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                                            .setProgress(100, percent, false)
+                                            .setPriority(NotificationCompat.PRIORITY_LOW)
+                                            .setOnlyAlertOnce(true)
+                                            .setSilent(true)
+                                            .setProgress(if (isIndeterminate) 0 else 100, percent, isIndeterminate)
                                             .addAction(
                                                 R.drawable.ic_notification,
                                                 getString(RResources.string.cancel_button),
-                                                cancelPendingIntent
+                                                cancelPendingIntent,
                                             )
                                             .setOngoing(true)
                                             .build()
 
+                                    activeJobNotificationsMap[notificationId] = updatedNotification
                                     notificationManager?.notify(notificationId, updatedNotification)
                                 }
                             }
                         } else {
-                            Result.failure(IllegalArgumentException("Missing required EXTRA_SOURCE_URI, EXTRA_TARGET_URI, EXTRA_FILE_NAME, or EXTRA_FILE_SIZE"))
+                            Result.failure(IllegalArgumentException("Missing required EXTRA_SOURCE_URI or target location"))
                         }
+
+                        OperationResult(
+                            result = result,
+                            destinationUri = targetUri?.toUri(),
+                            displayTitle = fileName,
+                        )
                     }
+
                     ACTION_SAVE_MULTIPLE_FILES -> {
                         val sourceUris = intent.getStringArrayListExtra(EXTRA_SOURCE_URIS)
-                        var targetUris = intent.getStringArrayListExtra(EXTRA_TARGET_URIS)
+                        val targetUris = intent.getStringArrayListExtra(EXTRA_TARGET_URIS)
                         val locationUri = intent.getStringExtra(EXTRA_LOCATION_URI)
                         val fileNames = intent.getStringArrayListExtra(EXTRA_FILE_NAMES)
                         val fileSizes = intent.getLongArrayExtra(EXTRA_FILE_SIZES)
@@ -313,88 +396,101 @@ class SaveLocallyService: Service(), KoinComponent {
 
                         Log.d(TAG, "Executing ACTION_SAVE_MULTIPLE_FILES: count=${sourceUris?.size}")
 
-                        if (targetUris.isNullOrEmpty() && locationUri != null && !sourceUris.isNullOrEmpty() && !fileNames.isNullOrEmpty()) {
-                            val resolvedTargetUris = ArrayList<String>()
-                            for (i in sourceUris.indices) {
-                                val name = fileNames[i]
-                                val mime = mimeTypes?.getOrNull(i) ?: "*/*"
-                                val createdUri = createTargetUriUseCase(
-                                    locationUriString = locationUri,
-                                    displayName = name,
-                                    mimeType = mime
-                                ).getOrNull()
-                                if (createdUri != null) {
-                                    resolvedTargetUris.add(createdUri)
-                                }
-                            }
-                            targetUris = resolvedTargetUris
-                        }
-
-                        if (!sourceUris.isNullOrEmpty() &&
-                            !targetUris.isNullOrEmpty() &&
+                        val result = if (
+                            !sourceUris.isNullOrEmpty() &&
                             !fileNames.isNullOrEmpty() &&
                             fileSizes != null &&
-                            sourceUris.size == targetUris.size &&
                             sourceUris.size == fileNames.size
                         ) {
                             var overallSuccess = true
                             var firstError: Throwable? = null
                             val totalFiles = sourceUris.size
+                            val savedUris = ArrayList<Uri>()
 
                             for (i in sourceUris.indices) {
+                                coroutineContext.ensureActive()
                                 val sourceUri = sourceUris[i]
-                                val targetUri = targetUris[i]
                                 val fileName = fileNames[i]
                                 val fileSize = fileSizes.getOrNull(i) ?: -1L
+                                val mime = mimeTypes?.getOrNull(i) ?: "*/*"
+
+                                val targetUri = if (!targetUris.isNullOrEmpty() && i < targetUris.size) {
+                                    targetUris[i]
+                                } else if (locationUri != null) {
+                                    createTargetUriUseCase(
+                                        locationUriString = locationUri,
+                                        displayName = fileName,
+                                        mimeType = mime,
+                                    ).getOrNull()
+                                } else null
+
+                                if (targetUri == null) {
+                                    overallSuccess = false
+                                    if (firstError == null) {
+                                        firstError = IOException("Failed to create target document for $fileName")
+                                    }
+                                    continue
+                                }
 
                                 var lastUpdateMs = 0L
                                 val updateIntervalMs = 250L
 
                                 val saveRes = saveFileUseCase.saveFile(sourceUri, targetUri, totalBytes = fileSize) { bytesCopied, totalBytes ->
                                     val now = System.currentTimeMillis()
-                                    if (now - lastUpdateMs >= updateIntervalMs || bytesCopied == totalBytes) {
+                                    if (now - lastUpdateMs >= updateIntervalMs || (totalBytes > 0L && bytesCopied == totalBytes)) {
                                         lastUpdateMs = now
 
                                         val copiedStr = Formatter.formatShortFileSize(
                                             this@SaveLocallyService,
-                                            bytesCopied
+                                            bytesCopied,
                                         )
-                                        val totalStr = Formatter.formatShortFileSize(
-                                            this@SaveLocallyService,
-                                            totalBytes
-                                        )
-
-                                        val percent = if (totalBytes > 0L) ((bytesCopied * 100) / totalBytes).toInt() else 100
-
-                                        val progressText = if (totalFiles > 1) {
-                                            "(${i + 1}/$totalFiles) $copiedStr / $totalStr"
+                                        val isIndeterminate = totalBytes <= 0L
+                                        val progressText = if (isIndeterminate) {
+                                            "(${i + 1}/$totalFiles) $copiedStr"
                                         } else {
-                                            "$copiedStr / $totalStr"
+                                            val totalStr = Formatter.formatShortFileSize(
+                                                this@SaveLocallyService,
+                                                totalBytes,
+                                            )
+                                            "(${i + 1}/$totalFiles) $copiedStr / $totalStr"
                                         }
+
+                                        val percent = if (totalBytes > 0L) {
+                                            ((bytesCopied * 100) / totalBytes).toInt().coerceIn(0, 100)
+                                        } else 0
 
                                         val updatedNotification =
                                             NotificationCompat.Builder(this@SaveLocallyService, PROGRESS_CHANNEL_ID)
                                                 .setContentTitle(fileName)
                                                 .setContentText(progressText)
                                                 .setSmallIcon(R.drawable.ic_notification)
-                                                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                                                .setProgress(100, percent, false)
+                                                .setPriority(NotificationCompat.PRIORITY_LOW)
+                                                .setOnlyAlertOnce(true)
+                                                .setSilent(true)
+                                                .setProgress(if (isIndeterminate) 0 else 100, percent, isIndeterminate)
                                                 .addAction(
                                                     R.drawable.ic_notification,
                                                     getString(RResources.string.cancel_button),
-                                                    cancelPendingIntent
+                                                    cancelPendingIntent,
                                                 )
                                                 .setOngoing(true)
                                                 .build()
 
+                                        activeJobNotificationsMap[notificationId] = updatedNotification
                                         notificationManager?.notify(notificationId, updatedNotification)
                                     }
                                 }
 
-                                if (saveRes.isFailure) {
+                                if (saveRes.isSuccess) {
+                                    savedUris.add(targetUri.toUri())
+                                } else {
                                     overallSuccess = false
                                     if (firstError == null) {
                                         firstError = saveRes.exceptionOrNull()
+                                    }
+                                    val error = saveRes.exceptionOrNull()
+                                    if (error is InsufficientStorageException || error is CancellationException) {
+                                        break
                                     }
                                 }
                             }
@@ -407,23 +503,39 @@ class SaveLocallyService: Service(), KoinComponent {
                         } else {
                             Result.failure(IllegalArgumentException("Missing required params for multiple file saving"))
                         }
+
+                        val summaryTitle = if (fileNames?.size == 1) {
+                            fileNames.first()
+                        } else if (!fileNames.isNullOrEmpty()) {
+                            "${fileNames.size} files"
+                        } else {
+                            initialFileName
+                        }
+
+                        OperationResult(
+                            result = result,
+                            destinationUri = locationUri?.toUri() ?: targetUris?.firstOrNull()?.toUri(),
+                            displayTitle = summaryTitle,
+                        )
                     }
+
                     ACTION_SAVE_ZIPPED_FILES -> {
                         val sourceUris = intent.getStringArrayListExtra(EXTRA_SOURCE_URIS)
                         val fileNames = intent.getStringArrayListExtra(EXTRA_FILE_NAMES)
                         var targetUri = intent.getStringExtra(EXTRA_TARGET_URI)
                         val locationUri = intent.getStringExtra(EXTRA_LOCATION_URI)
+                        val defaultZipName = intent.getStringExtra(EXTRA_FILE_NAME)
+                            ?: (getString(RResources.string.save_as_zip_default_filename) + ".zip")
 
                         if (targetUri == null && locationUri != null) {
-                            val defaultZipName = intent.getStringExtra(EXTRA_FILE_NAME) ?: (getString(RResources.string.save_as_zip_default_filename) + ".zip")
                             targetUri = createTargetUriUseCase(
                                 locationUriString = locationUri,
                                 displayName = defaultZipName,
-                                mimeType = "application/zip"
+                                mimeType = "application/zip",
                             ).getOrNull()
                         }
 
-                        if (!sourceUris.isNullOrEmpty() && !fileNames.isNullOrEmpty() && targetUri != null && sourceUris.size == fileNames.size) {
+                        val result = if (!sourceUris.isNullOrEmpty() && !fileNames.isNullOrEmpty() && targetUri != null && sourceUris.size == fileNames.size) {
                             val files = sourceUris.zip(fileNames)
                             var lastUpdateMs = 0L
                             val updateIntervalMs = 250L
@@ -435,13 +547,13 @@ class SaveLocallyService: Service(), KoinComponent {
 
                                     val copiedStr = Formatter.formatShortFileSize(
                                         this@SaveLocallyService,
-                                        bytesCopied
+                                        bytesCopied,
                                     )
 
                                     val progressText = if (totalBytes > 0L) {
                                         val totalStr = Formatter.formatShortFileSize(
                                             this@SaveLocallyService,
-                                            totalBytes
+                                            totalBytes,
                                         )
                                         "$copiedStr / $totalStr — $currentFileName"
                                     } else {
@@ -457,27 +569,38 @@ class SaveLocallyService: Service(), KoinComponent {
                                             .setContentTitle(initialFileName)
                                             .setContentText(progressText)
                                             .setSmallIcon(R.drawable.ic_notification)
-                                            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                                            .setPriority(NotificationCompat.PRIORITY_LOW)
+                                            .setOnlyAlertOnce(true)
+                                            .setSilent(true)
                                             .setProgress(if (totalBytes > 0L) 100 else 0, percent, totalBytes <= 0L)
                                             .addAction(
                                                 R.drawable.ic_notification,
                                                 getString(RResources.string.cancel_button),
-                                                cancelPendingIntent
+                                                cancelPendingIntent,
                                             )
                                             .setOngoing(true)
                                             .build()
 
+                                    activeJobNotificationsMap[notificationId] = updatedNotification
                                     notificationManager?.notify(notificationId, updatedNotification)
                                 }
                             }
                         } else {
                             Result.failure(IllegalArgumentException("Missing required params for zipping"))
                         }
+
+                        OperationResult(
+                            result = result,
+                            destinationUri = targetUri?.toUri(),
+                            displayTitle = defaultZipName,
+                        )
                     }
+
                     else -> null
                 }
 
-                result?.let { saveResult ->
+                operationResult?.let { opResult ->
+                    val saveResult = opResult.result
                     val exception = saveResult.exceptionOrNull()
                     if (exception is CancellationException) {
                         Log.i(TAG, "Save operation cancelled for action=${intent?.action}")
@@ -486,9 +609,9 @@ class SaveLocallyService: Service(), KoinComponent {
                     }
 
                     if (saveResult.isSuccess) {
-                        Log.i(TAG, "Save operation succeeded for action=${intent?.action}, targetUri=${intent?.getStringExtra(EXTRA_TARGET_URI)}")
+                        Log.i(TAG, "Save operation succeeded for action=${intent?.action}, destinationUri=${opResult.destinationUri}")
                     } else {
-                        Log.e(TAG, "Save operation failed for action=${intent?.action}, targetUri=${intent?.getStringExtra(EXTRA_TARGET_URI)}", exception)
+                        Log.e(TAG, "Save operation failed for action=${intent?.action}, destinationUri=${opResult.destinationUri}", exception)
                     }
 
                     val isNoSpaceError = exception != null && (
@@ -504,26 +627,22 @@ class SaveLocallyService: Service(), KoinComponent {
                         else -> getString(RResources.string.message_saved_file_failure)
                     }
 
-                    val completedFileName = intent?.getStringExtra(EXTRA_FILE_NAME) ?: getString(RResources.string.app_name)
                     val resultNotificationId = notificationId + 10000
 
                     val completedNotificationBuilder = NotificationCompat.Builder(this@SaveLocallyService, RESULT_CHANNEL_ID)
-                        .setContentTitle(completedFileName)
+                        .setContentTitle(opResult.displayTitle)
                         .setContentText(messageText)
                         .setSmallIcon(R.drawable.ic_notification)
                         .setAutoCancel(true)
 
-                    val targetUriString = intent?.getStringExtra(EXTRA_TARGET_URI)
-                        ?: intent?.getStringArrayListExtra(EXTRA_TARGET_URIS)?.firstOrNull()
-                    if (saveResult.isSuccess && targetUriString != null) {
-                        val targetUri = targetUriString.toUri()
-                        val openFolderIntent = buildOpenFolderIntent(targetUri)
+                    if (saveResult.isSuccess && opResult.destinationUri != null) {
+                        val openFolderIntent = buildOpenFolderIntent(opResult.destinationUri)
 
                         val openFolderPendingIntent = PendingIntent.getActivity(
                             this@SaveLocallyService,
                             resultNotificationId,
                             openFolderIntent,
-                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                         )
 
                         completedNotificationBuilder
@@ -531,7 +650,7 @@ class SaveLocallyService: Service(), KoinComponent {
                             .addAction(
                                 R.drawable.ic_notification,
                                 getString(RResources.string.open_location_button),
-                                openFolderPendingIntent
+                                openFolderPendingIntent,
                             )
                     }
 
@@ -541,11 +660,32 @@ class SaveLocallyService: Service(), KoinComponent {
                 }
             } finally {
                 activeJobsMap.remove(notificationId)
+                activeJobNotificationsMap.remove(notificationId)
                 val remainingJobs = activeJobsCount.decrementAndGet()
+
+                if (notificationId == PRIMARY_FOREGROUND_ID && remainingJobs > 0) {
+                    val nextActive = activeJobNotificationsMap.entries.firstOrNull()
+                    if (nextActive != null) {
+                        try {
+                            ServiceCompat.startForeground(
+                                this@SaveLocallyService,
+                                PRIMARY_FOREGROUND_ID,
+                                nextActive.value,
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                                } else 0,
+                            )
+                            notificationManager?.cancel(nextActive.key)
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Failed to promote secondary job notification", e)
+                        }
+                    }
+                }
+
                 if (remainingJobs <= 0) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     notificationManager?.cancel(PRIMARY_FOREGROUND_ID)
-                    stopSelf(startId)
+                    stopSelf()
                 }
             }
         }
@@ -556,7 +696,7 @@ class SaveLocallyService: Service(), KoinComponent {
     }
 
     private fun buildOpenFolderIntent(targetUri: Uri): Intent {
-        return runCatching {
+        val intent = runCatching {
             val isTreeUri = DocumentsContract.isTreeUri(targetUri)
             val isDocUri = DocumentsContract.isDocumentUri(this, targetUri)
 
@@ -614,6 +754,20 @@ class SaveLocallyService: Service(), KoinComponent {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         }
+
+        if (intent.action == Intent.ACTION_VIEW && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val excludeComponents = arrayOf(
+                ComponentName(this, "com.mateusrodcosta.apps.share2storage.DetailsActivityActionViewIntentInterceptor"),
+                ComponentName(this, DetailsActivity::class.java),
+            )
+            val chooser = Intent.createChooser(intent, null).apply {
+                putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, excludeComponents)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            return chooser
+        }
+
+        return intent
     }
 
     override fun onBind(intent: Intent): IBinder? = null

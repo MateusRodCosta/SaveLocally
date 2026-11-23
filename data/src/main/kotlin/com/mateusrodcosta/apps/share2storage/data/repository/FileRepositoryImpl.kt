@@ -65,6 +65,8 @@ class FileRepositoryImpl(private val context: Context) : FileRepository {
         withContext(Dispatchers.IO) {
             val sourceUri = runCatching { sourceUriString.toUri() }.getOrNull()
             val targetUri = targetUriString.toUri()
+            var outputStreamOpened = false
+
             runCatching {
                 val size = totalBytes.takeIf { it >= 0L } ?: -1L
                 if (size > 0L) {
@@ -83,7 +85,8 @@ class FileRepositoryImpl(private val context: Context) : FileRepository {
                     contentResolver.openInputStream(actualSourceUri)
                 }
 
-                contentResolver.openOutputStream(targetUri)?.use { outputStream ->
+                contentResolver.openOutputStream(targetUri, "wt")?.use { outputStream ->
+                    outputStreamOpened = true
                     inputStream?.use { input ->
                         val buffer = ByteArray(BUFFER_SIZE)
                         var bytesCopied = 0L
@@ -96,9 +99,18 @@ class FileRepositoryImpl(private val context: Context) : FileRepository {
                         }
                     } ?: throw IOException("Could not open input stream: $sourceUriString")
                 } ?: throw IOException("Could not open target output stream for URI: $targetUri")
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isMediaStoreUri(targetUri)) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    }
+                    runCatching { contentResolver.update(targetUri, values, null, null) }
+                }
                 Unit
             }.onFailure { e ->
-                deleteFile(targetUri, sourceUri)
+                if (outputStreamOpened || isMediaStoreUri(targetUri)) {
+                    deleteFile(targetUri, sourceUri)
+                }
                 if (e is CancellationException) throw e
             }
         }
@@ -106,13 +118,25 @@ class FileRepositoryImpl(private val context: Context) : FileRepository {
     override suspend fun saveText(text: String, targetUriString: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             val targetUri = targetUriString.toUri()
+            var outputStreamOpened = false
+
             runCatching {
-                contentResolver.openOutputStream(targetUri)?.use { outputStream ->
+                contentResolver.openOutputStream(targetUri, "wt")?.use { outputStream ->
+                    outputStreamOpened = true
                     outputStream.write(text.toByteArray(Charsets.UTF_8))
                 } ?: throw IOException("Could not open target output stream for URI: $targetUri")
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isMediaStoreUri(targetUri)) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    }
+                    runCatching { contentResolver.update(targetUri, values, null, null) }
+                }
                 Unit
             }.onFailure { e ->
-                deleteFile(targetUri)
+                if (outputStreamOpened || isMediaStoreUri(targetUri)) {
+                    deleteFile(targetUri)
+                }
                 if (e is CancellationException) throw e
             }
         }
@@ -124,9 +148,11 @@ class FileRepositoryImpl(private val context: Context) : FileRepository {
     ): Result<Unit> =
         withContext(Dispatchers.IO) {
             val targetZipUri = targetZipUriString.toUri()
+            var outputStreamOpened = false
+
             runCatching {
                 val totalInputBytes = files.sumOf { (sourceUriString, _) ->
-                    getFileMetadata(sourceUriString).getOrNull()?.size ?: 0L
+                    getFileMetadata(sourceUriString).getOrNull()?.size?.coerceAtLeast(0L) ?: 0L
                 }
                 if (totalInputBytes > 0L) {
                     val availableFreeBytes = getAvailableFreeBytes(targetZipUri)
@@ -135,8 +161,9 @@ class FileRepositoryImpl(private val context: Context) : FileRepository {
                     }
                 }
 
-                val outputStream = contentResolver.openOutputStream(targetZipUri)
+                val outputStream = contentResolver.openOutputStream(targetZipUri, "wt")
                     ?: throw IOException("Could not open target output stream for ZIP URI: $targetZipUri")
+                outputStreamOpened = true
 
                 var totalBytesWritten = 0L
                 val buffer = ByteArray(BUFFER_SIZE)
@@ -147,37 +174,38 @@ class FileRepositoryImpl(private val context: Context) : FileRepository {
 
                 try {
                     files.forEach { (sourceUriString, rawFileName) ->
+                        coroutineContext.ensureActive()
                         val sourceUri = sourceUriString.toUri()
                         val inputStream = if (isVirtualFile(sourceUri)) {
-                            runCatching { getInputStreamForVirtualFile(sourceUri) }.onFailure { e ->
-                                Log.e("FileRepositoryImpl", "Could not open virtual file input stream for: $sourceUriString", e)
-                            }.getOrNull()
+                            getInputStreamForVirtualFile(sourceUri)
                         } else {
-                            runCatching { contentResolver.openInputStream(sourceUri) }.onFailure { e ->
-                                Log.e("FileRepositoryImpl", "Could not open input stream for: $sourceUriString", e)
-                            }.getOrNull()
-                        }
+                            contentResolver.openInputStream(sourceUri)
+                        } ?: throw IOException("Could not open input stream for: $sourceUriString")
 
-                        if (inputStream != null) {
-                            inputStream.use { input ->
-                                val sanitizedName = rawFileName.replace('/', '_').replace('\\', '_').ifBlank { "file" }
-                                val uniqueName = getUniqueZipEntryName(sanitizedName, usedEntryNames)
-                                usedEntryNames.add(uniqueName)
+                        inputStream.use { input ->
+                            val sanitizedName = rawFileName
+                                .replace('/', '_')
+                                .replace('\\', '_')
+                                .replace(Regex("[\\p{Cntrl}]"), "_")
+                                .trim()
+                                .let { if (it == "." || it == ".." || it.isBlank()) "file" else it }
 
-                                val zipEntry = java.util.zip.ZipEntry(uniqueName).apply {
-                                    time = System.currentTimeMillis()
-                                }
-                                zipOut.putNextEntry(zipEntry)
+                            val uniqueName = getUniqueZipEntryName(sanitizedName, usedEntryNames)
+                            usedEntryNames.add(uniqueName)
 
-                                var bytesRead: Int
-                                while (input.read(buffer).also { bytesRead = it } >= 0) {
-                                    coroutineContext.ensureActive()
-                                    zipOut.write(buffer, 0, bytesRead)
-                                    totalBytesWritten += bytesRead
-                                    onProgress?.invoke(totalBytesWritten, totalInputBytes, uniqueName)
-                                }
-                                zipOut.closeEntry()
+                            val zipEntry = java.util.zip.ZipEntry(uniqueName).apply {
+                                time = System.currentTimeMillis()
                             }
+                            zipOut.putNextEntry(zipEntry)
+
+                            var bytesRead: Int
+                            while (input.read(buffer).also { bytesRead = it } >= 0) {
+                                coroutineContext.ensureActive()
+                                zipOut.write(buffer, 0, bytesRead)
+                                totalBytesWritten += bytesRead
+                                onProgress?.invoke(totalBytesWritten, totalInputBytes, uniqueName)
+                            }
+                            zipOut.closeEntry()
                         }
                     }
                     zipOut.finish()
@@ -188,12 +216,25 @@ class FileRepositoryImpl(private val context: Context) : FileRepository {
                     runCatching { bufferedOut.close() }
                     runCatching { outputStream.close() }
                 }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isMediaStoreUri(targetZipUri)) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    }
+                    runCatching { contentResolver.update(targetZipUri, values, null, null) }
+                }
                 Unit
             }.onFailure { e ->
-                deleteFile(targetZipUri)
+                if (outputStreamOpened || isMediaStoreUri(targetZipUri)) {
+                    deleteFile(targetZipUri)
+                }
                 if (e is CancellationException) throw e
             }
         }
+
+    private fun isMediaStoreUri(uri: Uri): Boolean {
+        return uri.authority == MediaStore.AUTHORITY
+    }
 
     private fun deleteFile(targetUri: Uri, sourceUri: Uri? = null) {
         if (sourceUri != null && targetUri == sourceUri) {
@@ -243,11 +284,23 @@ class FileRepositoryImpl(private val context: Context) : FileRepository {
     ): Result<String> =
         withContext(Dispatchers.IO) {
             runCatching {
+                val resolvedMimeType = if (mimeType.isBlank() || mimeType == "*/*") {
+                    val ext = displayName.substringAfterLast('.', "").lowercase()
+                    if (ext.isNotEmpty()) {
+                        MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+                    } else {
+                        "application/octet-stream"
+                    }
+                } else {
+                    mimeType
+                }
+
                 if (locationUriString == AppConstants.MEDIASTORE_DOWNLOADS_URI && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val values = ContentValues().apply {
                         put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
-                        put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                        put(MediaStore.MediaColumns.MIME_TYPE, resolvedMimeType)
                         put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                        put(MediaStore.MediaColumns.IS_PENDING, 1)
                     }
                     val insertedUri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                         ?: throw IOException("Could not insert entry into MediaStore Downloads for $displayName")
@@ -256,8 +309,21 @@ class FileRepositoryImpl(private val context: Context) : FileRepository {
                     val locationUri = locationUriString.toUri()
                     val dir = DocumentFile.fromTreeUri(context, locationUri)
                         ?: throw IOException("Could not resolve document tree for URI: $locationUriString")
-                    val createdFile = dir.createFile(mimeType, displayName)
-                        ?: throw IOException("Could not create file $displayName in tree $locationUriString")
+
+                    val targetDisplayName = if (displayName.contains('.')) {
+                        val nameExt = displayName.substringAfterLast('.').lowercase()
+                        val defaultExt = MimeTypeMap.getSingleton().getExtensionFromMimeType(resolvedMimeType)?.lowercase()
+                        if (defaultExt != null && nameExt != defaultExt && MimeTypeMap.getSingleton().getMimeTypeFromExtension(nameExt) == resolvedMimeType) {
+                            displayName.substringBeforeLast('.') + "." + defaultExt
+                        } else {
+                            displayName
+                        }
+                    } else {
+                        displayName
+                    }
+
+                    val createdFile = dir.createFile(resolvedMimeType, targetDisplayName)
+                        ?: throw IOException("Could not create file $targetDisplayName in tree $locationUriString")
                     createdFile.uri.toString()
                 }
             }
@@ -348,10 +414,20 @@ class FileRepositoryImpl(private val context: Context) : FileRepository {
             return safBytes
         }
 
-        return runCatching {
-            val statFs = StatFs(Environment.getExternalStorageDirectory().path)
-            statFs.availableBytes
-        }.getOrDefault(-1L)
+        val isPrimaryStorage = (uri.authority == "com.android.externalstorage.documents" &&
+                (uri.path?.contains("primary", ignoreCase = true) == true ||
+                runCatching { DocumentsContract.getDocumentId(uri).startsWith("primary:", ignoreCase = true) }.getOrDefault(false))) ||
+                (uri.authority == MediaStore.AUTHORITY) ||
+                (uri.authority == "com.android.providers.downloads.documents")
+
+        if (isPrimaryStorage) {
+            return runCatching {
+                val statFs = StatFs(Environment.getExternalStorageDirectory().path)
+                statFs.availableBytes
+            }.getOrDefault(-1L)
+        }
+
+        return -1L
     }
 
     @Throws(IOException::class)

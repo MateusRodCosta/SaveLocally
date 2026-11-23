@@ -91,16 +91,25 @@ class DetailsActivity : ComponentActivity() {
         val sourceContentUris = sourceGrantUris.filter { it.scheme == ContentResolver.SCHEME_CONTENT }
         val targetContentUris = targetGrantUris.filter { it.scheme == ContentResolver.SCHEME_CONTENT }
 
-        if (sourceContentUris.isNotEmpty() && targetContentUris.isNotEmpty()) {
-            val grantIntent = Intent(this, SaveLocallyService::class.java).apply {
-                this.action = SaveLocallyService.ACTION_GRANT_URI
-                clipData = buildClipData("targetUris", targetContentUris)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        targetContentUris.forEach { uri ->
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching {
+                contentResolver.takePersistableUriPermission(uri, flags)
+            }.onFailure { e ->
+                Log.w(TAG, "takePersistableUriPermission failed for $uri", e)
             }
-            try {
-                startService(grantIntent)
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to transfer target URI grant via startService", e)
+            runCatching {
+                grantUriPermission(packageName, uri, flags)
+            }.onFailure { e ->
+                Log.w(TAG, "grantUriPermission failed for $uri", e)
+            }
+        }
+
+        sourceContentUris.forEach { uri ->
+            runCatching {
+                grantUriPermission(packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }.onFailure { e ->
+                Log.w(TAG, "grantUriPermission for source failed for $uri", e)
             }
         }
 
@@ -108,15 +117,12 @@ class DetailsActivity : ComponentActivity() {
             this.action = action
             setup()
 
-            when {
-                sourceContentUris.isNotEmpty() -> {
-                    clipData = buildClipData("sourceUris", sourceContentUris)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-
-                targetContentUris.isNotEmpty() -> {
-                    clipData = buildClipData("targetUris", targetContentUris)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            val primaryGrantUris = sourceContentUris.ifEmpty { targetContentUris }
+            if (primaryGrantUris.isNotEmpty()) {
+                clipData = buildClipData("uris", primaryGrantUris)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (sourceContentUris.isEmpty() && targetContentUris.isNotEmpty()) {
+                    addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 }
             }
         }
@@ -141,6 +147,14 @@ class DetailsActivity : ComponentActivity() {
                 if (uri == null) {
                     if (shouldFinishOnCancel) finish()
                     return@registerForActivityResult
+                }
+
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                runCatching {
+                    contentResolver.takePersistableUriPermission(uri, flags)
+                }
+                runCatching {
+                    grantUriPermission(packageName, uri, flags)
                 }
 
                 val content = viewModel.contentState.value
@@ -197,6 +211,14 @@ class DetailsActivity : ComponentActivity() {
                     return@registerForActivityResult
                 }
 
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                runCatching {
+                    contentResolver.takePersistableUriPermission(zipUri, flags)
+                }
+                runCatching {
+                    grantUriPermission(packageName, zipUri, flags)
+                }
+
                 val uriDataList = pendingList
                     ?: (viewModel.contentState.value as? DetailsContentState.MultipleFiles)?.uriDataList
                     ?: emptyList()
@@ -223,6 +245,14 @@ class DetailsActivity : ComponentActivity() {
                     return@registerForActivityResult
                 }
 
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                runCatching {
+                    contentResolver.takePersistableUriPermission(treeUri, flags)
+                }
+                runCatching {
+                    grantUriPermission(packageName, treeUri, flags)
+                }
+
                 val uriDataList = pendingList
                     ?: (viewModel.contentState.value as? DetailsContentState.MultipleFiles)?.uriDataList
                     ?: emptyList()
@@ -247,9 +277,11 @@ class DetailsActivity : ComponentActivity() {
         data: UriData,
         finishAfterSave: Boolean = true,
     ) {
+        val targetUri = locationUriString.takeIf { it != AppConstants.MEDIASTORE_DOWNLOADS_URI }?.toUri()
         startSaveService(
             action = SaveLocallyService.ACTION_SAVE_FILE,
             sourceGrantUris = listOf(data.uri.toUri()),
+            targetGrantUris = listOfNotNull(targetUri),
         ) {
             putExtra(SaveLocallyService.EXTRA_SOURCE_URI, data.uri)
             putExtra(SaveLocallyService.EXTRA_LOCATION_URI, locationUriString)
@@ -271,12 +303,14 @@ class DetailsActivity : ComponentActivity() {
         val fileNames = ArrayList(uriDataList.map { it.displayName })
         val fileSizes = uriDataList.map { it.size }.toLongArray()
         val mimeTypes = ArrayList(uriDataList.map { it.mimeType })
+        val resolvedTargetUri = targetGrantUri
+            ?: locationUriString.takeIf { it != AppConstants.MEDIASTORE_DOWNLOADS_URI }?.toUri()
 
         if (sourceUris.isNotEmpty()) {
             startSaveService(
                 action = SaveLocallyService.ACTION_SAVE_MULTIPLE_FILES,
                 sourceGrantUris = uriDataList.map { it.uri.toUri() },
-                targetGrantUris = listOfNotNull(targetGrantUri),
+                targetGrantUris = listOfNotNull(resolvedTargetUri),
             ) {
                 putExtra(SaveLocallyService.EXTRA_LOCATION_URI, locationUriString)
                 putStringArrayListExtra(SaveLocallyService.EXTRA_SOURCE_URIS, sourceUris)
@@ -321,7 +355,11 @@ class DetailsActivity : ComponentActivity() {
 
         if (content is DetailsContentState.SharedText) {
             if (skipPicker && defaultLocation != null) {
-                startSaveService(SaveLocallyService.ACTION_SAVE_TEXT) {
+                val targetUri = defaultLocation.takeIf { it != AppConstants.MEDIASTORE_DOWNLOADS_URI }?.toUri()
+                startSaveService(
+                    action = SaveLocallyService.ACTION_SAVE_TEXT,
+                    targetGrantUris = listOfNotNull(targetUri),
+                ) {
                     putExtra(SaveLocallyService.EXTRA_TEXT, content.text)
                     putExtra(SaveLocallyService.EXTRA_LOCATION_URI, defaultLocation)
                     putExtra(SaveLocallyService.EXTRA_FILE_NAME, content.uriData.displayName)
@@ -370,9 +408,11 @@ class DetailsActivity : ComponentActivity() {
         if (!multiList.isNullOrEmpty() && multiList.size > 1) {
             if (asZip) {
                 if (skipPicker && defaultLocation != null) {
+                    val targetUri = defaultLocation.takeIf { it != AppConstants.MEDIASTORE_DOWNLOADS_URI }?.toUri()
                     startSaveService(
                         action = SaveLocallyService.ACTION_SAVE_ZIPPED_FILES,
                         sourceGrantUris = multiList.map { it.uri.toUri() },
+                        targetGrantUris = listOfNotNull(targetUri),
                     ) {
                         putExtra(SaveLocallyService.EXTRA_LOCATION_URI, defaultLocation)
                         putStringArrayListExtra(SaveLocallyService.EXTRA_SOURCE_URIS, ArrayList(multiList.map { it.uri }))

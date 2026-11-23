@@ -26,6 +26,7 @@ import android.content.pm.PackageManager
 import android.util.Log
 import androidx.core.content.edit
 import androidx.core.net.toUri
+import com.mateusrodcosta.apps.share2storage.core.AppConstants
 import com.mateusrodcosta.apps.share2storage.data.utils.SharedPreferenceUtils
 import com.mateusrodcosta.apps.share2storage.data.utils.getTypedValue
 import com.mateusrodcosta.apps.share2storage.domain.repository.PreferencesRepository
@@ -33,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.withContext
 import org.koin.core.annotation.Single
@@ -43,8 +45,9 @@ class PreferencesRepositoryImpl(private val context: Context) : PreferencesRepos
     private val packageManager: PackageManager = context.packageManager
     private val packageName: String = context.packageName
     private val contentResolver: ContentResolver = context.contentResolver
-    private val sharedPreferences: SharedPreferences =
+    private val sharedPreferences: SharedPreferences by lazy {
         SharedPreferenceUtils.getDefaultSharedPreferences(context)
+    }
 
     private companion object SharedPreferenceKeys {
         const val DEFAULT_SAVE_LOCATION_KEY: String = "default_save_location"
@@ -60,25 +63,25 @@ class PreferencesRepositoryImpl(private val context: Context) : PreferencesRepos
     override val skipFileDetails: Flow<Boolean> =
         preferenceFlow(
             SKIP_FILE_DETAILS_KEY,
-            PreferencesRepository.SKIP_FILE_DETAILS_DEFAULT
+            PreferencesRepository.SKIP_FILE_DETAILS_DEFAULT,
         )
 
     override val showFilePreview: Flow<Boolean> =
         preferenceFlow(
             SHOW_FILE_PREVIEW_KEY,
-            PreferencesRepository.SHOW_FILE_PREVIEW_DEFAULT
+            PreferencesRepository.SHOW_FILE_PREVIEW_DEFAULT,
         )
 
     override val interceptActionViewIntents: Flow<Boolean> =
         preferenceFlow(
             INTERCEPT_ACTION_VIEW_INTENTS_KEY,
-            PreferencesRepository.INTERCEPT_ACTION_VIEW_INTENTS_DEFAULT
+            PreferencesRepository.INTERCEPT_ACTION_VIEW_INTENTS_DEFAULT,
         )
 
     override val skipFilePicker: Flow<Boolean> =
         preferenceFlow(
             SKIP_FILE_PICKER_KEY,
-            PreferencesRepository.SKIP_FILE_PICKER_DEFAULT
+            PreferencesRepository.SKIP_FILE_PICKER_DEFAULT,
         )
 
     private fun <T> preferenceFlow(key: String, defaultValue: T): Flow<T> = callbackFlow {
@@ -92,7 +95,7 @@ class PreferencesRepositoryImpl(private val context: Context) : PreferencesRepos
         awaitClose { sharedPreferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }.onStart {
         emit(sharedPreferences.getTypedValue(key, defaultValue))
-    }
+    }.flowOn(Dispatchers.IO)
 
     override suspend fun setDefaultSaveLocation(saveLocation: String?) {
         withContext(Dispatchers.IO) {
@@ -101,21 +104,36 @@ class PreferencesRepositoryImpl(private val context: Context) : PreferencesRepos
                 runCatching { it.toUri() }.getOrNull()
             }
 
-            sharedPreferences.edit {
-                if (saveLocation != null) putString(DEFAULT_SAVE_LOCATION_KEY, saveLocation)
-                else remove(DEFAULT_SAVE_LOCATION_KEY)
-            }
-
             val saveLocationUri = saveLocation?.let {
                 runCatching { it.toUri() }.getOrNull()
             }
 
             if (currentSaveLocation != saveLocationUri) {
+                if (saveLocationUri != null &&
+                    saveLocationUri.scheme == ContentResolver.SCHEME_CONTENT &&
+                    saveLocationUri.toString() != AppConstants.MEDIASTORE_DOWNLOADS_URI
+                ) {
+                    val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    val takeResult = runCatching {
+                        contentResolver.takePersistableUriPermission(saveLocationUri, flags)
+                    }
+                    if (takeResult.isFailure) {
+                        Log.e(
+                            "PreferencesRepositoryImpl",
+                            "Failed to take persistable URI permission for $saveLocationUri",
+                            takeResult.exceptionOrNull(),
+                        )
+                        return@withContext
+                    }
+                }
+
                 currentSaveLocation?.let { oldUri ->
-                    if (oldUri.scheme == ContentResolver.SCHEME_CONTENT) {
+                    if (oldUri.scheme == ContentResolver.SCHEME_CONTENT &&
+                        oldUri.toString() != AppConstants.MEDIASTORE_DOWNLOADS_URI
+                    ) {
                         contentResolver.persistedUriPermissions.find { it.uri == oldUri }?.let { permission ->
                             val flags = (if (permission.isReadPermission) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
-                                    (if (permission.isWritePermission) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
+                                (if (permission.isWritePermission) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
 
                             runCatching {
                                 contentResolver.releasePersistableUriPermission(oldUri, flags)
@@ -123,15 +141,11 @@ class PreferencesRepositoryImpl(private val context: Context) : PreferencesRepos
                         }
                     }
                 }
+            }
 
-                saveLocationUri?.let { newUri ->
-                    if (newUri.scheme == ContentResolver.SCHEME_CONTENT) {
-                        runCatching {
-                            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                            contentResolver.takePersistableUriPermission(newUri, flags)
-                        }
-                    }
-                }
+            sharedPreferences.edit {
+                if (saveLocation != null) putString(DEFAULT_SAVE_LOCATION_KEY, saveLocation)
+                else remove(DEFAULT_SAVE_LOCATION_KEY)
             }
         }
     }
@@ -161,12 +175,12 @@ class PreferencesRepositoryImpl(private val context: Context) : PreferencesRepos
             runCatching {
                 val component = ComponentName(
                     packageName,
-                    "com.mateusrodcosta.apps.share2storage.DetailsActivityActionViewIntentInterceptor"
+                    "com.mateusrodcosta.apps.share2storage.DetailsActivityActionViewIntentInterceptor",
                 )
                 packageManager.setComponentEnabledSetting(
                     component,
                     if (interceptIntents) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                    PackageManager.DONT_KILL_APP
+                    PackageManager.DONT_KILL_APP,
                 )
             }.onFailure { e ->
                 Log.e("PreferencesRepositoryImpl", "updateInterceptActionViewIntents error", e)
