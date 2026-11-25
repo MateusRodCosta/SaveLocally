@@ -1,6 +1,6 @@
 [versions]
 dependencyAnalysis = "3.20.4"
-agp = "9.5.2"
+agp = "9.5.3"
 kotlin = "2.4.21"
 kotlinSerialization = "1.13.0"
 koinPlugin = "1.2.3"
