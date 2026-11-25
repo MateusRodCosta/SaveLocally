@@ -134,7 +134,6 @@ dependencies {
     implementation(libs.coroutines.core)
     runtimeOnly(libs.coroutines.android)
 
-    implementation(libs.androidx.appcompat)
     implementation(libs.androidx.activity)
     implementation(libs.androidx.splashscreen)
     implementation(libs.androidx.window.core)
