@@ -1,0 +1,8 @@
+# Strip debug, verbose, and informational logs in release builds for privacy and performance.
+# Warnings (Log.w) and Errors (Log.e) are preserved for diagnostics.
+-assumenosideeffects class android.util.Log {
+    public static boolean isLoggable(java.lang.String, int);
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}
