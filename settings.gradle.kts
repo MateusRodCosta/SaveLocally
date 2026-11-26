@@ -24,6 +24,7 @@ plugins {
 
 rootProject.name = "SaveLocally"
 include(":app")
+include(":baselineprofile")
 include(":core")
 include(":core:ui")
 include(":core:resources")

@@ -28,6 +28,7 @@ import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
@@ -581,6 +582,12 @@ class DetailsActivity : ComponentActivity() {
         setContent {
             val preferences by viewModel.preferencesState.collectAsState()
             val contentState by viewModel.contentState.collectAsState()
+
+            ReportDrawnWhen {
+                preferences != null &&
+                    contentState !is DetailsContentState.Idle &&
+                    contentState !is DetailsContentState.Loading
+            }
 
             val loadedPreferences = preferences
             if (loadedPreferences != null) {

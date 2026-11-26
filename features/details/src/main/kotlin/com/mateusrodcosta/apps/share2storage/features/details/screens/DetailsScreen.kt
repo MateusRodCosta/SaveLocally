@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -51,12 +50,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
+import com.mateusrodcosta.apps.share2storage.core.TestTags
 import com.mateusrodcosta.apps.share2storage.core.ui.theme.SaveLocallyTheme
 import com.mateusrodcosta.apps.share2storage.core.ui.utils.shouldShowLandscape
 import com.mateusrodcosta.apps.share2storage.domain.entity.UriData
@@ -91,7 +94,7 @@ fun DetailsScreen(
     val contentState by detailsViewModel?.contentState?.collectAsState() ?: remember(uriData, sharedText, isLoading) {
         val previewState = when {
             isLoading -> DetailsContentState.Loading
-            sharedText != null && uriData != null -> DetailsContentState.SharedText(sharedText, uriData)
+            (sharedText != null) && (uriData != null) -> DetailsContentState.SharedText(sharedText, uriData)
             uriData != null -> DetailsContentState.SingleFile(uriData)
             else -> DetailsContentState.Empty
         }
@@ -105,7 +108,7 @@ fun DetailsScreen(
                     skipFilePicker = false,
                     skipFileDetails = false,
                     showFilePreview = showFilePreview,
-                )
+                ),
             )
         }
 
@@ -118,30 +121,38 @@ fun DetailsScreen(
     val noFileFoundLabel = stringResource(RResources.string.no_file_found)
 
     SaveLocallyTheme {
-        Scaffold(topBar = {
-            TopAppBar(
-                title = { Text(fileDetailsLabel) },
-            )
-        }, floatingActionButton = {
-            if (canSave) {
-                FloatingActionButton(
-                    modifier = Modifier.windowInsetsPadding(
-                        WindowInsets.systemBars.only(
-                            WindowInsetsSides.Horizontal
-                        )
-                    ),
-                    onClick = { launchFilePicker() },
-                    content = {
-                        Icon(
-                            Icons.Rounded.Download,
-                            contentDescription = saveButtonLabel
-                        )
-                    },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
+        Scaffold(
+            modifier = Modifier
+                .semantics { testTagsAsResourceId = true }
+                .testTag(TestTags.DETAILS_SCREEN),
+            topBar = {
+                TopAppBar(
+                    title = { Text(fileDetailsLabel) },
                 )
-            }
-        }) { paddingValues ->
+            },
+            floatingActionButton = {
+                if (canSave) {
+                    FloatingActionButton(
+                        modifier = Modifier
+                            .testTag(TestTags.DETAILS_SAVE_FAB)
+                            .windowInsetsPadding(
+                                WindowInsets.systemBars.only(
+                                    WindowInsetsSides.Horizontal
+                                )
+                            ),
+                        onClick = { launchFilePicker() },
+                        content = {
+                            Icon(
+                                Icons.Rounded.Download,
+                                contentDescription = saveButtonLabel
+                            )
+                        },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    )
+                }
+            },
+        ) { paddingValues ->
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -151,7 +162,9 @@ fun DetailsScreen(
                 when (val state = contentState) {
                     is DetailsContentState.Idle,
                     is DetailsContentState.Loading -> {
-                        CircularProgressIndicator()
+                        CircularProgressIndicator(
+                            modifier = Modifier.testTag(TestTags.DETAILS_LOADING_INDICATOR),
+                        )
                     }
 
                     is DetailsContentState.SingleFile -> {
@@ -189,7 +202,9 @@ fun FileDetailsPortrait(
     showFilePreview: Boolean
 ) {
     Column(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag(TestTags.DETAILS_SINGLE_FILE_CONTENT),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly
     ) {
@@ -216,7 +231,9 @@ fun FileDetailsLandscape(
     showFilePreview: Boolean
 ) {
     Row(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag(TestTags.DETAILS_SINGLE_FILE_CONTENT),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -244,7 +261,9 @@ fun TextDetailsPortrait(
     uriData: UriData,
 ) {
     Column(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag(TestTags.DETAILS_SHARED_TEXT_CONTENT),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly
     ) {
@@ -268,7 +287,9 @@ fun TextDetailsLandscape(
     uriData: UriData,
 ) {
     Row(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag(TestTags.DETAILS_SHARED_TEXT_CONTENT),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -296,7 +317,6 @@ fun DetailsScreenSavingFileFeedbackPreviewLandscape() {
     DetailsScreenSavingFileFeedback()
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DetailsScreenSavingFileFeedback(
     windowSizeClass: WindowSizeClass = currentWindowAdaptiveInfoV2().windowSizeClass
@@ -306,11 +326,16 @@ fun DetailsScreenSavingFileFeedback(
     val savingFileLabel = stringResource(RResources.string.saving_file)
 
     SaveLocallyTheme {
-        Scaffold(topBar = {
-            TopAppBar(
-                title = { Text(fileDetailsLabel) },
-            )
-        }) { paddingValues ->
+        Scaffold(
+            modifier = Modifier
+                .semantics { testTagsAsResourceId = true }
+                .testTag(TestTags.DETAILS_SAVING_FEEDBACK_SCREEN),
+            topBar = {
+                TopAppBar(
+                    title = { Text(fileDetailsLabel) },
+                )
+            },
+        ) { paddingValues ->
             if(useLandscapeLayout) {
                 Row(
                     modifier = Modifier.fillMaxSize().padding(paddingValues),

@@ -60,13 +60,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.mateusrodcosta.apps.share2storage.core.AppConstants
+import com.mateusrodcosta.apps.share2storage.core.TestTags
 import com.mateusrodcosta.apps.share2storage.core.ui.components.SectionHeader
 import com.mateusrodcosta.apps.share2storage.core.ui.utils.Utils
 import com.mateusrodcosta.apps.share2storage.domain.repository.PreferencesRepository
@@ -159,23 +163,31 @@ fun SettingsScreenContent(
     val categoryAbout = stringResource(RResources.string.settings_category_about)
     val aboutTitle = stringResource(RResources.string.settings_about)
 
-    Scaffold(topBar = {
-        TopAppBar(
-            title = { Text(settingsTitle) },
-            navigationIcon = {
-                IconButton(onClick = onBackClick) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        backArrow,
-                    )
-                }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = Color.Transparent,
-                scrolledContainerColor = Color.Transparent
+    Scaffold(
+        modifier = Modifier
+            .semantics { testTagsAsResourceId = true }
+            .testTag(TestTags.SETTINGS_SCREEN),
+        topBar = {
+            TopAppBar(
+                title = { Text(settingsTitle) },
+                navigationIcon = {
+                    IconButton(
+                        onClick = onBackClick,
+                        modifier = Modifier.testTag(TestTags.SETTINGS_BACK_BUTTON),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            backArrow,
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = Color.Transparent
+                )
             )
-        )
-    }) { paddingValues ->
+        },
+    ) { paddingValues ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -184,6 +196,7 @@ fun SettingsScreenContent(
         ) {
             Column(
                 modifier = Modifier
+                    .testTag(TestTags.SETTINGS_LIST)
                     .widthIn(max = 800.dp)
                     .verticalScroll(rememberScrollState())
                     .fillMaxWidth()
@@ -229,7 +242,9 @@ fun SettingsScreenContent(
                         )
                     },
                     colors = listItemColors,
-                    modifier = Modifier.clickable(onClick = onNavigateToAbout)
+                    modifier = Modifier
+                        .testTag(TestTags.SETTINGS_ABOUT_ITEM)
+                        .clickable(onClick = onNavigateToAbout)
                 ) {
                     Text(aboutTitle)
                 }
@@ -280,7 +295,9 @@ fun DefaultSaveLocationSetting(
     }
 
     ListItem(
-        modifier = Modifier.clickable { openDefaultFolderDialog.value = true },
+        modifier = Modifier
+            .testTag(TestTags.SETTINGS_DEFAULT_SAVE_LOCATION)
+            .clickable { openDefaultFolderDialog.value = true },
         supportingContent = {
             val text = when (defaultSaveLocation) {
                 null -> lastUsedLabel
@@ -317,15 +334,19 @@ fun SkipFilePickerSetting(
     }
 
     ListItem(
-        modifier = if (isEnabled) {
-            Modifier.toggleable(
-                value = checked,
-                onValueChange = { updateSkipFilePicker(it) },
-                role = Role.Switch
-            )
-        } else {
-            Modifier.alpha(Utils.CONTENT_ALPHA_DISABLED)
-        },
+        modifier = Modifier
+            .testTag(TestTags.SETTINGS_SKIP_FILE_PICKER)
+            .then(
+                if (isEnabled) {
+                    Modifier.toggleable(
+                        value = checked,
+                        onValueChange = { updateSkipFilePicker(it) },
+                        role = Role.Switch
+                    )
+                } else {
+                    Modifier.alpha(Utils.CONTENT_ALPHA_DISABLED)
+                }
+            ),
         supportingContent = {
             Text(info)
         },
@@ -355,11 +376,13 @@ fun SkipFileDetailsSetting(
     val info = stringResource(RResources.string.settings_skip_file_details_page_info)
 
     ListItem(
-        modifier = Modifier.toggleable(
-            value = skipFileDetails,
-            onValueChange = { updateSkipFileDetails(it) },
-            role = Role.Switch
-        ),
+        modifier = Modifier
+            .testTag(TestTags.SETTINGS_SKIP_FILE_DETAILS)
+            .toggleable(
+                value = skipFileDetails,
+                onValueChange = { updateSkipFileDetails(it) },
+                role = Role.Switch
+            ),
         supportingContent = {
             Text(info)
         },
@@ -391,15 +414,19 @@ fun ShowFilePreviewSetting(
     val isEnabled = !skipFileDetails
 
     ListItem(
-        modifier = if (isEnabled) {
-            Modifier.toggleable(
-                value = showFilePreview,
-                onValueChange = { updateShowFilePreview(it) },
-                role = Role.Switch
-            )
-        } else {
-            Modifier.alpha(Utils.CONTENT_ALPHA_DISABLED)
-        },
+        modifier = Modifier
+            .testTag(TestTags.SETTINGS_SHOW_FILE_PREVIEW)
+            .then(
+                if (isEnabled) {
+                    Modifier.toggleable(
+                        value = showFilePreview,
+                        onValueChange = { updateShowFilePreview(it) },
+                        role = Role.Switch
+                    )
+                } else {
+                    Modifier.alpha(Utils.CONTENT_ALPHA_DISABLED)
+                }
+            ),
         supportingContent = {
             Text(info)
         },
@@ -429,11 +456,13 @@ fun InterceptActionViewIntentsSetting(
     val info = stringResource(RResources.string.settings_intercept_action_view_intents_info)
 
     ListItem(
-        modifier = Modifier.toggleable(
-            value = interceptActionViewIntents,
-            onValueChange = { updateInterceptActionViewIntents(it) },
-            role = Role.Switch
-        ),
+        modifier = Modifier
+            .testTag(TestTags.SETTINGS_INTERCEPT_ACTION_VIEW)
+            .toggleable(
+                value = interceptActionViewIntents,
+                onValueChange = { updateInterceptActionViewIntents(it) },
+                role = Role.Switch
+            ),
         supportingContent = {
             Text(info)
         },

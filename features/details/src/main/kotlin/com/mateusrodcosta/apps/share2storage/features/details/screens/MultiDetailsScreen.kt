@@ -73,12 +73,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
+import com.mateusrodcosta.apps.share2storage.core.TestTags
 import com.mateusrodcosta.apps.share2storage.core.ui.theme.SaveLocallyTheme
 import com.mateusrodcosta.apps.share2storage.core.ui.utils.shouldShowLandscape
 import com.mateusrodcosta.apps.share2storage.domain.entity.UriData
@@ -198,99 +202,114 @@ fun MultiDetailsScreen(
     }
 
     SaveLocallyTheme {
-        Scaffold(topBar = {
-            TopAppBar(
-                modifier = if (isMenuExpanded) {
-                    Modifier.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { isMenuExpanded = false }
-                } else Modifier,
-                title = {
-                    if (totalCount > 0) {
-                        Text("${selectedItems.size} / $totalCount")
-                    } else {
-                        Text(fileDetailsLabel)
-                    }
-                },
-                actions = {
-                    if (totalCount > 0) {
-                        TextButton(onClick = {
-                            if (isMenuExpanded) {
-                                isMenuExpanded = false
-                            } else {
-                                toggleSelectAll()
-                            }
-                        }) {
+        Scaffold(
+            modifier = Modifier
+                .semantics { testTagsAsResourceId = true }
+                .testTag(TestTags.MULTI_DETAILS_SCREEN),
+            topBar = {
+                TopAppBar(
+                    modifier = if (isMenuExpanded) {
+                        Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { isMenuExpanded = false }
+                    } else Modifier,
+                    title = {
+                        if (totalCount > 0) {
                             Text(
-                                if (allSelected) deselectAllLabel
-                                else selectAllLabel
+                                text = "${selectedItems.size} / $totalCount",
+                                modifier = Modifier.testTag(TestTags.MULTI_DETAILS_SELECTION_COUNT),
                             )
+                        } else {
+                            Text(fileDetailsLabel)
                         }
-                    }
-                }
-            )
-        }, floatingActionButton = {
-            if (collectedUriDataList != null) {
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.windowInsetsPadding(
-                        WindowInsets.systemBars.only(
-                            WindowInsetsSides.Horizontal
-                        )
-                    )
-                ) {
-                    AnimatedVisibility(
-                        visible = isMenuExpanded && hasSelection && selectedItems.size > 1,
-                        enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom) + slideInVertically { it / 2 },
-                        exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom) + slideOutVertically { it / 2 }
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.End,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            FabMenuItem(
-                                text = saveFilesSeparatelyLabel,
-                                icon = Icons.Rounded.Download,
+                    },
+                    actions = {
+                        if (totalCount > 0) {
+                            TextButton(
+                                modifier = Modifier.testTag(TestTags.MULTI_DETAILS_SELECT_ALL_BUTTON),
                                 onClick = {
-                                    isMenuExpanded = false
-                                    launchFilePicker(selectedItems, false)
-                                }
-                            )
-                            FabMenuItem(
-                                text = saveAsZipLabel,
-                                icon = Icons.Rounded.Archive,
-                                onClick = {
-                                    isMenuExpanded = false
-                                    launchFilePicker(selectedItems, true)
-                                }
-                            )
-                        }
-                    }
-
-                    FloatingActionButton(
-                        onClick = {
-                            if (hasSelection) {
-                                if (selectedItems.size > 1) {
-                                    isMenuExpanded = !isMenuExpanded
-                                } else {
-                                    launchFilePicker(selectedItems, false)
-                                }
+                                    if (isMenuExpanded) {
+                                        isMenuExpanded = false
+                                    } else {
+                                        toggleSelectAll()
+                                    }
+                                },
+                            ) {
+                                Text(
+                                    if (allSelected) deselectAllLabel
+                                    else selectAllLabel
+                                )
                             }
-                        },
-                        content = {
-                            Icon(
-                                imageVector = if (isMenuExpanded && selectedItems.size > 1) Icons.Rounded.Close else Icons.Rounded.Download,
-                                contentDescription = saveButtonLabel
+                        }
+                    }
+                )
+            },
+            floatingActionButton = {
+                if (collectedUriDataList != null) {
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.windowInsetsPadding(
+                            WindowInsets.systemBars.only(
+                                WindowInsetsSides.Horizontal
                             )
-                        },
-                        containerColor = if (hasSelection) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = if (hasSelection) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                        )
+                    ) {
+                        AnimatedVisibility(
+                            visible = isMenuExpanded && hasSelection && selectedItems.size > 1,
+                            enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom) + slideInVertically { it / 2 },
+                            exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom) + slideOutVertically { it / 2 }
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                FabMenuItem(
+                                    text = saveFilesSeparatelyLabel,
+                                    icon = Icons.Rounded.Download,
+                                    modifier = Modifier.testTag(TestTags.MULTI_DETAILS_SAVE_SEPARATELY_BUTTON),
+                                    onClick = {
+                                        isMenuExpanded = false
+                                        launchFilePicker(selectedItems, false)
+                                    }
+                                )
+                                FabMenuItem(
+                                    text = saveAsZipLabel,
+                                    icon = Icons.Rounded.Archive,
+                                    modifier = Modifier.testTag(TestTags.MULTI_DETAILS_SAVE_ZIP_BUTTON),
+                                    onClick = {
+                                        isMenuExpanded = false
+                                        launchFilePicker(selectedItems, true)
+                                    }
+                                )
+                            }
+                        }
+
+                        FloatingActionButton(
+                            modifier = Modifier.testTag(TestTags.DETAILS_SAVE_FAB),
+                            onClick = {
+                                if (hasSelection) {
+                                    if (selectedItems.size > 1) {
+                                        isMenuExpanded = !isMenuExpanded
+                                    } else {
+                                        launchFilePicker(selectedItems, false)
+                                    }
+                                }
+                            },
+                            content = {
+                                Icon(
+                                    imageVector = if (isMenuExpanded && selectedItems.size > 1) Icons.Rounded.Close else Icons.Rounded.Download,
+                                    contentDescription = saveButtonLabel
+                                )
+                            },
+                            containerColor = if (hasSelection) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = if (hasSelection) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-            }
-        }) { paddingValues ->
+            },
+        ) { paddingValues ->
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -299,7 +318,11 @@ fun MultiDetailsScreen(
             ) {
                 if (collectedUriDataList != null) {
                     if (useLandscapeLayout) {
-                        LazyRow(modifier = Modifier.fillMaxSize()) {
+                        LazyRow(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag(TestTags.MULTI_DETAILS_LIST),
+                        ) {
                             itemsIndexed(
                                 items = collectedUriDataList,
                                 key = { _, data -> data.uri }
@@ -317,7 +340,9 @@ fun MultiDetailsScreen(
                             }
                         }
                     } else {
-                        LazyColumn {
+                        LazyColumn(
+                            modifier = Modifier.testTag(TestTags.MULTI_DETAILS_LIST),
+                        ) {
                             itemsIndexed(
                                 items = collectedUriDataList,
                                 key = { _, data -> data.uri }
@@ -383,7 +408,10 @@ fun SingleFileHeader(
                 onCheckedChange = { onToggleSelection() }
             )
         }
-        IconButton(onClick = onSaveIndividualFile) {
+        IconButton(
+            onClick = onSaveIndividualFile,
+            modifier = Modifier.testTag(TestTags.MULTI_DETAILS_ITEM_SAVE_BUTTON),
+        ) {
             Icon(
                 Icons.Rounded.Download,
                 contentDescription = saveButtonLabel

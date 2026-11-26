@@ -25,9 +25,13 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.window.Dialog
+import com.mateusrodcosta.apps.share2storage.core.TestTags
 import com.mateusrodcosta.apps.share2storage.core.ui.theme.SaveLocallyTheme
 import com.mateusrodcosta.apps.share2storage.core.resources.R as RResources
 
@@ -66,31 +70,41 @@ fun DefaultFolderDialogContent(
     val selectFolder = stringResource(RResources.string.settings_default_save_location_select_folder)
 
     SaveLocallyTheme {
-        Card {
+        Card(
+            modifier = Modifier
+                .semantics { testTagsAsResourceId = true }
+                .testTag(TestTags.DEFAULT_FOLDER_DIALOG),
+        ) {
             Column {
                 ListItem(
-                    modifier = Modifier.clickable {
-                        clearDefaultSaveLocation()
-                        onDismissRequest()
-                    }
+                    modifier = Modifier
+                        .testTag(TestTags.DEFAULT_FOLDER_LAST_USED)
+                        .clickable {
+                            clearDefaultSaveLocation()
+                            onDismissRequest()
+                        }
                 ) {
                     Text(lastUsed)
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     ListItem(
-                        modifier = Modifier.clickable {
-                            selectDownloadsFolder()
-                            onDismissRequest()
-                        }
+                        modifier = Modifier
+                            .testTag(TestTags.DEFAULT_FOLDER_DOWNLOADS)
+                            .clickable {
+                                selectDownloadsFolder()
+                                onDismissRequest()
+                            }
                     ) {
                         Text(downloads)
                     }
                 }
                 ListItem(
-                    modifier = Modifier.clickable {
-                        launchFilePicker()
-                        onDismissRequest()
-                    }
+                    modifier = Modifier
+                        .testTag(TestTags.DEFAULT_FOLDER_SELECT_CUSTOM)
+                        .clickable {
+                            launchFilePicker()
+                            onDismissRequest()
+                        }
                 ) {
                     Text(selectFolder)
                 }

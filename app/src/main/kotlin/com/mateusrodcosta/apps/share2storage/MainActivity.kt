@@ -29,6 +29,7 @@ import android.view.animation.AnticipateInterpolator
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
@@ -144,6 +145,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val isReady by settingsViewModel.isReady.collectAsState()
+            ReportDrawnWhen { isReady }
 
             if (isReady) {
                 val isDarkTheme = isSystemInDarkTheme()

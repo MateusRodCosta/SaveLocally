@@ -9,6 +9,7 @@ plugins {
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.koin.compiler)
     alias(libs.plugins.aboutLibraries.android)
+    alias(libs.plugins.baselineprofile)
 }
 
 val keystorePropertiesFile = rootProject.file("key.properties")
@@ -87,6 +88,14 @@ android {
                 signingConfigs.getByName("debug")
             }
         }
+        create("nonMinifiedRelease") {
+            initWith(getByName("release"))
+            // Baseline Profile plugin 1.5.0 only resets legacy isMinifyEnabled/isShrinkResources,
+            // not AGP 9's optimization block; keep nonMinifiedRelease unobfuscated for HRF rules.
+            optimization {
+                enable = false
+            }
+        }
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
@@ -120,6 +129,8 @@ android {
         // Disables dependency metadata when building APKs.
         includeInApk = false
     }
+    @Suppress("UnstableApiUsage")
+    experimentalProperties["android.experimental.r8.dex-startup-optimization"] = false
 }
 
 kotlin {
@@ -177,4 +188,12 @@ dependencies {
     implementation(projects.features.about)
     implementation(projects.features.settings)
     implementation(projects.features.details)
+
+    runtimeOnly(libs.androidx.profileinstaller)
+    baselineProfile(projects.baselineprofile)
+}
+
+baselineProfile {
+    saveInSrc = true
+    automaticGenerationDuringBuild = false
 }

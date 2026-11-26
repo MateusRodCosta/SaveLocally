@@ -48,11 +48,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
+import com.mateusrodcosta.apps.share2storage.core.TestTags
 import com.mateusrodcosta.apps.share2storage.core.ui.model.MediaThumbnail
 import com.mateusrodcosta.apps.share2storage.domain.entity.UriData
 import com.mateusrodcosta.apps.share2storage.core.resources.R as RResources
@@ -84,7 +86,7 @@ fun FileInfo(
 
     val columnModifier = if (scrollable) modifier.verticalScroll(rememberScrollState()) else modifier
     Column(
-        modifier = columnModifier,
+        modifier = columnModifier.testTag(TestTags.DETAILS_FILE_INFO),
         verticalArrangement = Arrangement.Center
     ) {
         FileInfoLine(
@@ -113,6 +115,7 @@ fun TextPreview(
         modifier = modifier
             .padding(16.dp)
             .fillMaxWidth()
+            .testTag(TestTags.DETAILS_TEXT_PREVIEW)
     ) {
         Text(
             text = text,
@@ -141,7 +144,9 @@ fun FilePreview(
     }
 
     Box(
-        modifier = modifier.padding(16.dp),
+        modifier = modifier
+            .padding(16.dp)
+            .testTag(TestTags.DETAILS_FILE_PREVIEW),
         contentAlignment = Alignment.Center
     ) {
         if (showFilePreview) {

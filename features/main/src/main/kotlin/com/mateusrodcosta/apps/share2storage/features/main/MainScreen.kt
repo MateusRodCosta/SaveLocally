@@ -44,13 +44,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
+import com.mateusrodcosta.apps.share2storage.core.TestTags
 import com.mateusrodcosta.apps.share2storage.core.ui.utils.shouldShowLandscape
 import com.mateusrodcosta.apps.share2storage.core.resources.R as RResources
 
@@ -76,16 +80,24 @@ fun MainScreen(
     val appName = stringResource(RResources.string.app_name)
     val settingsTitle = stringResource(RResources.string.settings_title)
 
-    Scaffold(topBar = {
-        TopAppBar(
-            title = { Text(appName) },
-            actions = {
-                IconButton(onClick = openSettings) {
-                    Icon(Icons.Rounded.Settings, settingsTitle)
-                }
-            },
-        )
-    }) { paddingValues ->
+    Scaffold(
+        modifier = Modifier
+            .semantics { testTagsAsResourceId = true }
+            .testTag(TestTags.MAIN_SCREEN),
+        topBar = {
+            TopAppBar(
+                title = { Text(appName) },
+                actions = {
+                    IconButton(
+                        onClick = openSettings,
+                        modifier = Modifier.testTag(TestTags.MAIN_SETTINGS_BUTTON),
+                    ) {
+                        Icon(Icons.Rounded.Settings, settingsTitle)
+                    }
+                },
+            )
+        },
+    ) { paddingValues ->
         Box(modifier = Modifier.padding(paddingValues)) {
             if (useLandscapeLayout) HowToUseLandscape(headerIcon = headerIcon)
             else HowToUsePortrait(headerIcon = headerIcon)
