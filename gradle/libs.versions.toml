@@ -76,6 +76,10 @@ androidx-benchmark-macro-junit4 = { group = "androidx.benchmark", name = "benchm
 androidx-profileinstaller = { group = "androidx.profileinstaller", name = "profileinstaller", version.ref = "profileinstaller" }
 androidx-uiautomator = { group = "androidx.test.uiautomator", name = "uiautomator", version.ref = "uiautomator" }
 
+# Dependencies of the included build-logic
+android-gradleApiPlugin = { group = "com.android.tools.build", name = "gradle-api", version.ref = "agp" }
+kotlin-gradlePlugin = { group = "org.jetbrains.kotlin", name = "kotlin-gradle-plugin", version.ref = "kotlin" }
+
 [bundles]
 
 [plugins]
@@ -89,3 +93,11 @@ baselineprofile = { id = "androidx.baselineprofile", version.ref = "benchmark" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 koin-compiler = { id = "io.insert-koin.compiler.plugin", version.ref = "koinPlugin" }
 aboutLibraries-android = { id = "com.mikepenz.aboutlibraries.plugin.android", version.ref = "aboutLibraries" }
+
+# Plugins defined by this project
+savelocally-android-application = { id = "savelocally.android.application" }
+savelocally-android-library = { id = "savelocally.android.library" }
+savelocally-android-test = { id = "savelocally.android.test" }
+savelocally-android-compose = { id = "savelocally.android.compose" }
+savelocally-jvm-library = { id = "savelocally.jvm.library" }
+savelocally-koin = { id = "savelocally.koin" }

@@ -1,40 +1,10 @@
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
-
 plugins {
-    alias(libs.plugins.dependency.analysis)
-    alias(libs.plugins.android.library)
-    alias(libs.plugins.compose.compiler)
+    alias(libs.plugins.savelocally.android.library)
+    alias(libs.plugins.savelocally.android.compose)
 }
 
 android {
     namespace = "com.mateusrodcosta.apps.share2storage.core.ui"
-    compileSdk {
-        version = release(37) {
-            minorApiLevel = 2
-        }
-    }
-
-    defaultConfig {
-        minSdk = 28
-        consumerProguardFiles("consumer-proguard-rules.pro")
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_21
-        targetCompatibility = JavaVersion.VERSION_21
-    }
-
-    buildFeatures {
-        compose = true
-    }
-}
-
-kotlin {
-    compilerOptions {
-        languageVersion = KotlinVersion.KOTLIN_2_4
-        jvmTarget = JvmTarget.JVM_21
-    }
 }
 
 dependencies {
@@ -43,12 +13,9 @@ dependencies {
     implementation(libs.androidx.exifinterface)
     api(libs.androidx.window.core)
 
-    val composeBom = platform(libs.compose.bom)
-    implementation(composeBom)
     implementation(libs.compose.foundation)
     api(libs.compose.ui)
     implementation(libs.compose.ui.tooling.preview)
-    debugImplementation(libs.compose.ui.tooling)
     api(libs.compose.material3)
 
     api(libs.coil.core)

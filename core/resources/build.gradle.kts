@@ -1,26 +1,9 @@
 plugins {
-    alias(libs.plugins.dependency.analysis)
-    alias(libs.plugins.android.library)
+    alias(libs.plugins.savelocally.android.library)
 }
 
 android {
     namespace = "com.mateusrodcosta.apps.share2storage.core.resources"
-    compileSdk {
-        version = release(37) {
-            minorApiLevel = 2
-        }
-    }
-
-    defaultConfig {
-        minSdk = 28
-        consumerProguardFiles("consumer-proguard-rules.pro")
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_21
-        targetCompatibility = JavaVersion.VERSION_21
-    }
-
 }
 
 dependencies {

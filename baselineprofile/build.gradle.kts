@@ -1,34 +1,14 @@
 import com.android.build.api.dsl.ManagedVirtualDevice
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
 plugins {
-    alias(libs.plugins.dependency.analysis)
-    alias(libs.plugins.android.test)
+    alias(libs.plugins.savelocally.android.test)
     alias(libs.plugins.baselineprofile)
-}
-
-kotlin {
-    jvmToolchain(21)
 }
 
 android {
     namespace = "com.mateusrodcosta.apps.share2storage.baselineprofile"
-    compileSdk {
-        version = release(37) {
-            minorApiLevel = 2
-        }
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_21
-        targetCompatibility = JavaVersion.VERSION_21
-    }
 
     defaultConfig {
-        minSdk = 28
-        targetSdk = 37
-
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -54,13 +34,6 @@ android {
             systemImageSource = "aosp-atd"
             testedAbi = hostAbi
         }
-    }
-}
-
-kotlin {
-    compilerOptions {
-        languageVersion = KotlinVersion.KOTLIN_2_4
-        jvmTarget = JvmTarget.JVM_21
     }
 }
 

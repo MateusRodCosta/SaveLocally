@@ -1,13 +1,10 @@
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import java.util.Properties
 
 plugins {
-    alias(libs.plugins.dependency.analysis)
+    alias(libs.plugins.savelocally.android.application)
+    alias(libs.plugins.savelocally.android.compose)
+    alias(libs.plugins.savelocally.koin)
     alias(libs.plugins.kotlin.serialization)
-    alias(libs.plugins.android.application)
-    alias(libs.plugins.compose.compiler)
-    alias(libs.plugins.koin.compiler)
     alias(libs.plugins.aboutLibraries.android)
     alias(libs.plugins.baselineprofile)
 }
@@ -18,17 +15,8 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(keystorePropertiesFile.inputStream())
 }
 
-kotlin {
-    jvmToolchain(21)
-}
-
 android {
     namespace = "com.mateusrodcosta.apps.share2storage"
-    compileSdk {
-        version = release(37) {
-            minorApiLevel = 2
-        }
-    }
 
     // Main portion of the version code, usually implies a versionName change
     val baseVersionCode = 37
@@ -43,8 +31,6 @@ android {
 
     defaultConfig {
         applicationId = "com.mateusrodcosta.apps.share2storage"
-        minSdk = 28
-        targetSdk = 37
         versionCode = versionCodeVar
         versionName = versionNameVar
 
@@ -102,18 +88,12 @@ android {
         }
     }
 
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_21
-        targetCompatibility = JavaVersion.VERSION_21
-    }
-
     androidResources {
         @Suppress("UnstableApiUsage")
         generateLocaleConfig = true
     }
     buildFeatures {
         buildConfig = true
-        compose = true
     }
     packaging {
         resources {
@@ -133,13 +113,6 @@ android {
     experimentalProperties["android.experimental.r8.dex-startup-optimization"] = false
 }
 
-kotlin {
-    compilerOptions {
-        languageVersion = KotlinVersion.KOTLIN_2_4
-        jvmTarget = JvmTarget.JVM_21
-    }
-}
-
 dependencies {
     implementation(libs.androidx.core)
     implementation(libs.androidx.core.ktx)
@@ -155,16 +128,11 @@ dependencies {
 
     implementation(libs.androidx.navigation.compose)
 
-    val composeBom = platform(libs.compose.bom)
-    implementation(composeBom)
-    androidTestImplementation(composeBom)
     implementation(libs.compose.foundation)
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.tooling.preview)
-    debugImplementation(libs.compose.ui.tooling)
     implementation(libs.activity.compose)
 
-    implementation(platform(libs.koin.bom))
     implementation(libs.koin.core)
     implementation(libs.koin.core.viewmodel)
     implementation(libs.koin.annotations)
