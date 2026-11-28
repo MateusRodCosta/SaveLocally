@@ -19,7 +19,7 @@ android {
     namespace = "com.mateusrodcosta.apps.share2storage"
 
     // Main portion of the version code, usually implies a versionName change
-    val baseVersionCode = 37
+    val baseVersionCode = 38
     // Minor portion code of the version code, usually reserved for emergencies
     // Should only use values from 0 up to 9
     val minorVersionCode = 0
@@ -27,7 +27,7 @@ android {
     // and Z is reserved for ABIs (which is unused, so it's always zero)
     val versionCodeVar = baseVersionCode * 100 + minorVersionCode * 10
 
-    val versionNameVar = "2.2.0"
+    val versionNameVar = "2.2.1"
 
     defaultConfig {
         applicationId = "com.mateusrodcosta.apps.share2storage"

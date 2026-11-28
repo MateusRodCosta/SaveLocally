@@ -1,0 +1,4 @@
+- Grandes melhorias de desempenho e comportamentais debaixo do capô
+- Melhorias nas prévias e polimento de UI
+- Tamanho do APK reduzido por meio de font subsetting
+- Melhor desempenho durante a execução por meio de Baseline Profiles
